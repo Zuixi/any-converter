@@ -8,11 +8,18 @@ pub mod state;
 pub mod tray;
 
 use tauri::{LogicalSize, Manager, WebviewWindow};
-use tauri_plugin_window_state::{Builder as WindowStateBuilder, StateFlags};
+use tauri_plugin_window_state::{AppHandleExt, Builder as WindowStateBuilder, StateFlags};
 
 /// Minimum logical window size — keep in sync with `tauri.conf.json` `minWidth`/`minHeight`.
+/// First launch also opens at this exact minimum size.
 const MIN_WINDOW_WIDTH: f64 = 1024.0;
 const MIN_WINDOW_HEIGHT: f64 = 700.0;
+
+/// Window geometry attributes persisted across restarts. `VISIBLE` is excluded
+/// because closing the window hides it to the tray; next launch must still show.
+pub(crate) const WINDOW_STATE_FLAGS: StateFlags = StateFlags::POSITION
+    .union(StateFlags::SIZE)
+    .union(StateFlags::MAXIMIZED);
 
 /// A window rectangle in physical pixels; `Rect` positions are top-left.
 #[derive(Clone, Copy, Debug)]
@@ -23,10 +30,19 @@ struct Rect {
     height: u32,
 }
 
-/// Restored geometry can point at a display that is no longer attached. If
-/// too little of the window would land on any current monitor, fall back to
-/// the minimum size, centered, rather than opening off-screen.
+/// Restored geometry can point at a display that is no longer attached, or
+/// carry a size smaller than the current minimum after a DPI/version change.
+/// Enforce the minimum logical size and fall back to centered minimum size if
+/// too little of the window would land on any current monitor.
 fn ensure_on_screen(window: &WebviewWindow) -> tauri::Result<()> {
+    if !window.is_maximized().unwrap_or(false) {
+        let scale = window.scale_factor().unwrap_or(1.0).max(0.5);
+        let logical = window.inner_size()?.to_logical::<f64>(scale);
+        if let Some((w, h)) = clamp_min_logical_size(logical.width, logical.height) {
+            window.set_size(LogicalSize::new(w, h))?;
+        }
+    }
+
     let position = window.outer_position()?;
     let size = window.outer_size()?;
     let window_rect = Rect {
@@ -53,6 +69,16 @@ fn ensure_on_screen(window: &WebviewWindow) -> tauri::Result<()> {
         window.center()?;
     }
     Ok(())
+}
+
+/// Returns `Some((width, height))` when a restored logical size is smaller than
+/// the minimum bounds (allowing a 1px rounding tolerance for fractional DPI).
+fn clamp_min_logical_size(width: f64, height: f64) -> Option<(f64, f64)> {
+    if width + 1.0 < MIN_WINDOW_WIDTH || height + 1.0 < MIN_WINDOW_HEIGHT {
+        Some((width.max(MIN_WINDOW_WIDTH), height.max(MIN_WINDOW_HEIGHT)))
+    } else {
+        None
+    }
 }
 
 /// `true` when at least [`MIN_VISIBLE_WIDTH`]×[`MIN_VISIBLE_HEIGHT`] of the
@@ -131,7 +157,7 @@ pub fn run() {
         // hidden window must not be restored hidden at next launch.
         .plugin(
             WindowStateBuilder::default()
-                .with_state_flags(StateFlags::POSITION | StateFlags::SIZE | StateFlags::MAXIMIZED)
+                .with_state_flags(WINDOW_STATE_FLAGS)
                 .build(),
         )
         .setup(|app| {
@@ -164,6 +190,12 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
+                    // Persist exact closing size & position BEFORE hiding to tray:
+                    // tauri-plugin-window-state only flushes to disk on `RunEvent::Exit`,
+                    // so close-to-tray + restart/reboot would otherwise lose the geometry.
+                    if let Err(err) = window.app_handle().save_window_state(WINDOW_STATE_FLAGS) {
+                        log::debug!("failed to save window state on close: {err}");
+                    }
                     let _ = window.hide();
                     api.prevent_close();
                 }
@@ -253,6 +285,20 @@ mod tests {
             },
             monitor
         ));
+    }
+
+    #[test]
+    fn clamp_min_logical_size_enforces_bounds_with_dpi_tolerance() {
+        assert_eq!(clamp_min_logical_size(1024.0, 700.0), None);
+        assert_eq!(clamp_min_logical_size(1023.4, 699.5), None);
+        assert_eq!(
+            clamp_min_logical_size(800.0, 600.0),
+            Some((MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT))
+        );
+        assert_eq!(
+            clamp_min_logical_size(1200.0, 500.0),
+            Some((1200.0, MIN_WINDOW_HEIGHT))
+        );
     }
 
     #[test]

@@ -12,7 +12,10 @@ use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
+use tauri_plugin_window_state::AppHandleExt;
 use tokio::sync::Notify;
+
+use crate::WINDOW_STATE_FLAGS;
 
 use crate::server_manager::{ServerRunState, ServerStatus};
 use crate::server_proxy;
@@ -134,6 +137,7 @@ fn handle_menu_event(
                 let _ = window.center();
                 let _ = window.show();
                 let _ = window.set_focus();
+                let _ = app.save_window_state(WINDOW_STATE_FLAGS);
             }
         }
         "copy-url" => {
@@ -200,6 +204,15 @@ fn handle_menu_event(
         "quit" => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
+                // Only snapshot window geometry while visible; if already hidden to
+                // tray, CloseRequested already flushed the pre-hide size & position.
+                if app
+                    .get_webview_window("main")
+                    .and_then(|w| w.is_visible().ok())
+                    .unwrap_or(false)
+                {
+                    let _ = app.save_window_state(WINDOW_STATE_FLAGS);
+                }
                 let state = app.state::<AppState>();
                 let _ = state.server_manager().stop().await;
                 app.exit(0);
