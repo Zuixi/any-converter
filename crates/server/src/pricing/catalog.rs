@@ -109,10 +109,7 @@ impl ResolveMemo {
             self.by_provider.clear();
             self.entries = 0;
         }
-        let models = self
-            .by_provider
-            .entry(provider.to_string())
-            .or_default();
+        let models = self.by_provider.entry(provider.to_string()).or_default();
         if models.insert(model.to_string(), result).is_none() {
             self.entries += 1;
         }
@@ -1123,11 +1120,17 @@ output = 199.0
 
         // Provider-exact match wins over maker.
         assert_eq!(
-            catalog.resolve("my-discount-provider", "gpt-4").unwrap().input,
+            catalog
+                .resolve("my-discount-provider", "gpt-4")
+                .unwrap()
+                .input,
             10.0
         );
         // Unknown relay falls back to maker.
-        assert_eq!(catalog.resolve("custom-relay", "gpt-4").unwrap().input, 30.0);
+        assert_eq!(
+            catalog.resolve("custom-relay", "gpt-4").unwrap().input,
+            30.0
+        );
         // Delimiter-bounded prefix matches dated variant, but not `gpt-400`.
         assert_eq!(
             catalog.resolve("custom-relay", "gpt-4-0613").unwrap().input,
@@ -1170,7 +1173,8 @@ output = 199.0
 
         let dir = tempfile::tempdir().unwrap();
         let cache_path = dir.path().join("models-dev-prices.json");
-        let store = PricingCatalogStore::from_catalog(PriceCatalog::default(), Some(cache_path.clone()));
+        let store =
+            PricingCatalogStore::from_catalog(PriceCatalog::default(), Some(cache_path.clone()));
         let client = Client::builder().no_proxy().build().unwrap();
         let url = format!("http://{addr}/api.json");
 

@@ -250,7 +250,12 @@ pub async fn forward_non_streaming(
         Ok::<_, String>((status, retry_after, bytes))
     })
     .await
-    .map_err(|_| format!("upstream non-streaming timeout after {}s", timeout.as_secs()))??;
+    .map_err(|_| {
+        format!(
+            "upstream non-streaming timeout after {}s",
+            timeout.as_secs()
+        )
+    })??;
 
     // Code Assist wraps every payload in a `{"response": ...}` envelope;
     // unwrap before the caller converts. Anything without the envelope
@@ -512,7 +517,8 @@ pub async fn forward_streaming(
         }
 
         loop {
-            let next_chunk = match tokio::time::timeout(idle_timeout, upstream_stream.next()).await {
+            let next_chunk = match tokio::time::timeout(idle_timeout, upstream_stream.next()).await
+            {
                 Ok(Some(item)) => item,
                 Ok(None) => break,
                 Err(_) => {

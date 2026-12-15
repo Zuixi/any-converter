@@ -532,41 +532,41 @@ pub(crate) async fn process_request(
             upstream_model,
         };
 
-        let (converted_body, url, upstream_headers) =
-            if let Some(retry) = (fo.rectified_attempt == Some(fo.attempt))
-                .then(|| fo.rectified_retry.take())
-                .flatten()
-            {
-                if let Some(ref mut log_ctx) = ctx.log_ctx {
-                    log_ctx.upstream_request_body = retry.body.clone();
-                    log_ctx.rectified = true;
-                }
-                (retry.body, retry.url, retry.upstream_headers)
-            } else {
-                match convert_and_build_upstream(&att, &mut ctx, headers, &body).await {
-                    Ok(AccountStep::Ready {
-                        converted_body,
-                        url,
-                        upstream_headers,
-                    }) => (converted_body, url, upstream_headers),
-                    Ok(AccountStep::Unavailable { response }) => {
-                        // The account cannot serve this request (not signed in /
-                        // revoked / Copilot refused): try the next account; the
-                        // guidance below goes back only when no target remains.
-                        fo.last_error = Some(format!(
-                            "provider {} account {} unavailable",
-                            provider.name,
-                            provider.account.as_deref().unwrap_or("")
-                        ));
-                        if fo.has_next() {
-                            fo.attempt += 1;
-                            continue;
-                        }
-                        return response;
+        let (converted_body, url, upstream_headers) = if let Some(retry) = (fo.rectified_attempt
+            == Some(fo.attempt))
+        .then(|| fo.rectified_retry.take())
+        .flatten()
+        {
+            if let Some(ref mut log_ctx) = ctx.log_ctx {
+                log_ctx.upstream_request_body = retry.body.clone();
+                log_ctx.rectified = true;
+            }
+            (retry.body, retry.url, retry.upstream_headers)
+        } else {
+            match convert_and_build_upstream(&att, &mut ctx, headers, &body).await {
+                Ok(AccountStep::Ready {
+                    converted_body,
+                    url,
+                    upstream_headers,
+                }) => (converted_body, url, upstream_headers),
+                Ok(AccountStep::Unavailable { response }) => {
+                    // The account cannot serve this request (not signed in /
+                    // revoked / Copilot refused): try the next account; the
+                    // guidance below goes back only when no target remains.
+                    fo.last_error = Some(format!(
+                        "provider {} account {} unavailable",
+                        provider.name,
+                        provider.account.as_deref().unwrap_or("")
+                    ));
+                    if fo.has_next() {
+                        fo.attempt += 1;
+                        continue;
                     }
-                    Err(response) => return *response,
+                    return response;
                 }
-            };
+                Err(response) => return *response,
+            }
+        };
 
         // Code Assist responses are enveloped in a response wrapper that the
         // proxy unwraps to plain Gemini before conversion.

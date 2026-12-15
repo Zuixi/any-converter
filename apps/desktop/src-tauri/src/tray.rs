@@ -52,7 +52,10 @@ struct CircuitItem {
 pub fn setup_tray(app: &tauri::App, min_width: f64, min_height: f64) -> tauri::Result<()> {
     let initial = TraySnapshot {
         status_label: "Gateway: Starting…".to_string(),
-        url: format!("http://127.0.0.1:{}", any_converter_server::config::DEFAULT_PORT),
+        url: format!(
+            "http://127.0.0.1:{}",
+            any_converter_server::config::DEFAULT_PORT
+        ),
         can_start: false,
         can_stop: false,
         can_restart: false,
@@ -223,7 +226,11 @@ fn handle_menu_event(
 }
 
 fn gateway_url(status: &ServerStatus) -> String {
-    format!("http://{}:{}", server_proxy::dial_host(&status.host), status.port)
+    format!(
+        "http://{}:{}",
+        server_proxy::dial_host(&status.host),
+        status.port
+    )
 }
 
 async fn collect_snapshot(app: &AppHandle) -> TraySnapshot {
@@ -318,8 +325,20 @@ fn build_menu(app: &AppHandle, snap: &TraySnapshot) -> tauri::Result<Menu<tauri:
         None::<&str>,
     )?;
     let sep1 = PredefinedMenuItem::separator(app)?;
-    let start = MenuItem::with_id(app, "start-gateway", "Start Gateway", snap.can_start, None::<&str>)?;
-    let stop = MenuItem::with_id(app, "stop-gateway", "Stop Gateway", snap.can_stop, None::<&str>)?;
+    let start = MenuItem::with_id(
+        app,
+        "start-gateway",
+        "Start Gateway",
+        snap.can_start,
+        None::<&str>,
+    )?;
+    let stop = MenuItem::with_id(
+        app,
+        "stop-gateway",
+        "Stop Gateway",
+        snap.can_stop,
+        None::<&str>,
+    )?;
     let restart = MenuItem::with_id(
         app,
         "restart-gateway",
@@ -334,8 +353,13 @@ fn build_menu(app: &AppHandle, snap: &TraySnapshot) -> tauri::Result<Menu<tauri:
 
     if let Some(alert) = &snap.circuit_summary {
         let alert_item = MenuItem::with_id(app, "circuit-alert", alert, false, None::<&str>)?;
-        let reset_circuits =
-            MenuItem::with_id(app, "reset-circuits", "Reset Open Circuits", true, None::<&str>)?;
+        let reset_circuits = MenuItem::with_id(
+            app,
+            "reset-circuits",
+            "Reset Open Circuits",
+            true,
+            None::<&str>,
+        )?;
         let sep_alert = PredefinedMenuItem::separator(app)?;
         return Menu::with_items(
             app,

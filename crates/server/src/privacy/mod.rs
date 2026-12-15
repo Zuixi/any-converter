@@ -515,8 +515,11 @@ fn detect_prefixed_secrets(text: &str, spans: &mut Vec<Span>) {
                 let suffix = &bytes[start + prefix.len()..end];
                 let has_mixed = suffix.iter().any(u8::is_ascii_digit)
                     && suffix.iter().any(u8::is_ascii_alphabetic);
-                let exact_aws =
-                    matches!(prefix, "AKIA" | "ASIA") && token_len == 20 && suffix.iter().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+                let exact_aws = matches!(prefix, "AKIA" | "ASIA")
+                    && token_len == 20
+                    && suffix
+                        .iter()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
                 if (token_len >= min_len && has_mixed) || exact_aws {
                     spans.push(Span {
                         start,
@@ -708,9 +711,7 @@ fn is_valid_cn_id(slice: &[u8]) -> bool {
         return false;
     }
     const WEIGHTS: [u32; 17] = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
-    const CHECK: [u8; 11] = [
-        b'1', b'0', b'X', b'9', b'8', b'7', b'6', b'5', b'4', b'3', b'2',
-    ];
+    const CHECK: [u8; 11] = *b"10X98765432";
     let sum: u32 = slice[..17]
         .iter()
         .zip(WEIGHTS.iter())
@@ -798,18 +799,14 @@ fn detect_public_ipv4(text: &str, spans: &mut Vec<Span>) {
             i += 1;
             continue;
         }
-        if i > 0
-            && (bytes[i - 1].is_ascii_alphanumeric()
-                || matches!(bytes[i - 1], b'.' | b'_'))
-        {
+        if i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || matches!(bytes[i - 1], b'.' | b'_')) {
             i += 1;
             continue;
         }
 
         if let Some((octets, end)) = parse_ipv4(bytes, i) {
             let after_ok = end == bytes.len()
-                || (!bytes[end].is_ascii_alphanumeric()
-                    && !matches!(bytes[end], b'.' | b'_'));
+                || (!bytes[end].is_ascii_alphanumeric() && !matches!(bytes[end], b'.' | b'_'));
             if after_ok && is_public_ipv4(octets) {
                 spans.push(Span {
                     start: i,

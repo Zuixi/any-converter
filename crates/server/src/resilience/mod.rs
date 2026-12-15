@@ -101,7 +101,10 @@ impl ResilienceConfig {
     }
 
     pub fn rate_limit_cooldown(&self, retry_after_secs: Option<u64>) -> Duration {
-        let cap = self.open_timeout_secs.max(self.rate_limit_cooldown_secs).max(1);
+        let cap = self
+            .open_timeout_secs
+            .max(self.rate_limit_cooldown_secs)
+            .max(1);
         let secs = retry_after_secs
             .unwrap_or(self.rate_limit_cooldown_secs)
             .clamp(1, cap);

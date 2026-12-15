@@ -165,7 +165,10 @@ fn backfill_unpriced_costs_populates_null_rows_and_preserves_frozen_costs() {
     // Expected cost for `req-known`: 1M * 2.5 + 0.5M * 10.0 + 0.2M * 1.25 = 7.75
     let after = storage.usage_summary(&query).unwrap();
     assert_eq!(after.totals.calls, 3);
-    assert_eq!(after.totals.unpriced, 1, "only unknown model stays unpriced");
+    assert_eq!(
+        after.totals.unpriced, 1,
+        "only unknown model stays unpriced"
+    );
     assert!((after.totals.cost_usd - (9.99 + 7.75)).abs() < 1e-9);
 
     // Re-running backfill with the same catalog updates nothing.

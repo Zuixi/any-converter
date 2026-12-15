@@ -402,7 +402,9 @@ impl CircuitBreaker {
             BreakerPhase::Open { .. } => {
                 // Keep Open state; do not downgrade a hard outage to short cooldown.
             }
-            BreakerPhase::Closed | BreakerPhase::Cooldown { .. } | BreakerPhase::HalfOpen { .. } => {
+            BreakerPhase::Closed
+            | BreakerPhase::Cooldown { .. }
+            | BreakerPhase::HalfOpen { .. } => {
                 if matches!(inner.phase, BreakerPhase::HalfOpen { .. }) {
                     let _ = self.advance_round();
                 }

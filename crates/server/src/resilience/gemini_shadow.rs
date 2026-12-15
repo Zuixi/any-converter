@@ -102,8 +102,7 @@ impl GeminiShadowCache {
         };
         let fp = call_fingerprint(scope, name, args);
         inner.by_fingerprint.get(&fp).and_then(|entry| {
-            (now.saturating_duration_since(entry.stored_at) <= ttl)
-                .then(|| entry.signature.clone())
+            (now.saturating_duration_since(entry.stored_at) <= ttl).then(|| entry.signature.clone())
         })
     }
 
@@ -227,10 +226,8 @@ fn prune_map(map: &mut HashMap<String, CacheEntry>, now: Instant, ttl: Duration)
     map.retain(|_, entry| now.saturating_duration_since(entry.stored_at) <= ttl);
     if map.len() >= MAX_ENTRIES {
         // Evict the oldest half to keep bounded memory without sorting on every insert.
-        let mut ages: Vec<(String, Instant)> = map
-            .iter()
-            .map(|(k, v)| (k.clone(), v.stored_at))
-            .collect();
+        let mut ages: Vec<(String, Instant)> =
+            map.iter().map(|(k, v)| (k.clone(), v.stored_at)).collect();
         ages.sort_by_key(|(_, ts)| *ts);
         let drop_count = ages.len() / 2;
         for (key, _) in ages.into_iter().take(drop_count) {

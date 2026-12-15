@@ -22,7 +22,12 @@ use reqwest::Client;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-fn make_provider(name: &str, format: Format, base_url: &str, privacy: Option<bool>) -> ProviderConfig {
+fn make_provider(
+    name: &str,
+    format: Format,
+    base_url: &str,
+    privacy: Option<bool>,
+) -> ProviderConfig {
     ProviderConfig {
         name: name.into(),
         format,
@@ -238,10 +243,7 @@ async fn thinking_signature_rectifier_retries_and_succeeds() {
                 let n = attempts.fetch_add(1, Ordering::SeqCst);
                 let parsed: Value = serde_json::from_slice(&body).unwrap();
                 if n == 0 {
-                    assert_eq!(
-                        parsed["messages"][1]["content"][0]["type"],
-                        "thinking"
-                    );
+                    assert_eq!(parsed["messages"][1]["content"][0]["type"], "thinking");
                     return (
                         StatusCode::BAD_REQUEST,
                         Json(json!({
@@ -391,7 +393,9 @@ async fn claude_billing_header_preserved_on_passthrough_and_stripped_cross_forma
         post(move |body: axum::body::Bytes| {
             let seen = Arc::clone(&claude_seen_clone);
             async move {
-                seen.lock().await.push(serde_json::from_slice(&body).unwrap());
+                seen.lock()
+                    .await
+                    .push(serde_json::from_slice(&body).unwrap());
                 Json(json!({
                     "id": "msg_c",
                     "type": "message",
@@ -414,7 +418,9 @@ async fn claude_billing_header_preserved_on_passthrough_and_stripped_cross_forma
         post(move |body: axum::body::Bytes| {
             let seen = Arc::clone(&openai_seen_clone);
             async move {
-                seen.lock().await.push(serde_json::from_slice(&body).unwrap());
+                seen.lock()
+                    .await
+                    .push(serde_json::from_slice(&body).unwrap());
                 Json(json!({
                     "id": "chatcmpl_1",
                     "object": "chat.completion",
@@ -445,7 +451,12 @@ async fn claude_billing_header_preserved_on_passthrough_and_stripped_cross_forma
 
     // 1. Native Claude -> Claude passthrough MUST keep the billing header intact.
     let claude_app = make_app(
-        vec![make_provider("anthropic", Format::Claude, &claude_url, None)],
+        vec![make_provider(
+            "anthropic",
+            Format::Claude,
+            &claude_url,
+            None,
+        )],
         ResilienceConfig::default(),
         PrivacyConfig::default(),
     );
@@ -472,7 +483,12 @@ async fn claude_billing_header_preserved_on_passthrough_and_stripped_cross_forma
     // 2. Cross-format Claude -> OpenAI MUST strip the rotating billing header
     // while keeping the real system prompt intact.
     let openai_app = make_app(
-        vec![make_provider("openai", Format::OpenAIChat, &openai_url, None)],
+        vec![make_provider(
+            "openai",
+            Format::OpenAIChat,
+            &openai_url,
+            None,
+        )],
         ResilienceConfig::default(),
         PrivacyConfig::default(),
     );

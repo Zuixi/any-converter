@@ -538,7 +538,10 @@ async fn admin_usage_answers_empty_shapes_for_a_fresh_log_directory() {
         send_json_with_auth(app.clone(), "/v1/admin/usage", Some("Bearer sk-secret")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json["summary"]["totals"]["calls"], 0);
-    assert_eq!(json["summary"]["totals"]["hit_rate"], serde_json::Value::Null);
+    assert_eq!(
+        json["summary"]["totals"]["hit_rate"],
+        serde_json::Value::Null
+    );
     assert_eq!(
         json["summary"]["totals"]["mean_latency_ms"],
         serde_json::Value::Null

@@ -152,6 +152,18 @@ pub fn normalize_id_to_resp(id: &str) -> String {
     format!("resp_{body}")
 }
 
+pub fn extract_function_response_text(response: &serde_json::Value) -> String {
+    if let Some(text) = response.as_str() {
+        return text.to_string();
+    }
+    if let Some(obj) = response.as_object() {
+        if let Some(result) = obj.get("result").or(obj.get("output")) {
+            return result.to_string();
+        }
+    }
+    response.to_string()
+}
+
 #[cfg(test)]
 mod normalize_id_tests {
     use super::*;
@@ -183,19 +195,3 @@ mod normalize_id_tests {
         assert_eq!(normalize_id_to_resp("plain"), "resp_plain");
     }
 }
-
-pub fn extract_function_response_text(response: &serde_json::Value) -> String {
-    if let Some(text) = response.as_str() {
-        return text.to_string();
-    }
-    if let Some(obj) = response.as_object() {
-        if let Some(result) = obj.get("result").or(obj.get("output")) {
-            return result.to_string();
-        }
-    }
-    response.to_string()
-}
-
-// ── Claude message merge helpers ──────────────────────────────────────
-
-

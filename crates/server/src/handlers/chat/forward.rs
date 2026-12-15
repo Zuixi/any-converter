@@ -65,47 +65,49 @@ pub(crate) async fn convert_and_build_upstream(
     // Only strip Claude Code's rotating `x-anthropic-billing-header:` prefix on
     // cross-format conversions (Claude -> OpenAI/Gemini). Native Claude -> Claude
     // passthrough keeps it intact for Anthropic subscription / OAuth endpoints.
-    let billing_cleaned =
-        (route_info.client_format == Format::Claude && to_format != Format::Claude)
-            .then(|| strip_claude_billing_header(body))
-            .flatten();
+    let billing_cleaned = (route_info.client_format == Format::Claude
+        && to_format != Format::Claude)
+        .then(|| strip_claude_billing_header(body))
+        .flatten();
     let convert_input = billing_cleaned.as_deref().unwrap_or(body);
 
     let mut converted_body =
         match safe_convert_request(convert_input, route_info.client_format, to_format) {
-        Ok(mut bytes) => {
-            if state.config.get().logging.conversion_log {
-                debug!(
-                    target: "conversion",
-                    "request_converted request_id={} body={}",
-                    ctx.req_id, truncated_body(&bytes, 4096)
-                );
-            }
-            if api == UpstreamApi::CodeAssist {
-                // The model id rides in the Code Assist envelope, not in the
-                // Gemini body or URL.
-                crate::wire::wrap_code_assist(&bytes, upstream_model).map_err(|err| {
-                    error!(
-                        "code assist envelope failed request_id={} error={err}",
-                        ctx.req_id
+            Ok(mut bytes) => {
+                if state.config.get().logging.conversion_log {
+                    debug!(
+                        target: "conversion",
+                        "request_converted request_id={} body={}",
+                        ctx.req_id, truncated_body(&bytes, 4096)
                     );
-                    Box::new(conversion_error_response(HandlerError::Envelope(err)))
-                })?
-            } else {
-                if let Err(err) = patch_model_in_body(&mut bytes, api.to_format(), upstream_model) {
-                    error!("failed to patch model: {err} request_id={}", ctx.req_id);
                 }
-                bytes
+                if api == UpstreamApi::CodeAssist {
+                    // The model id rides in the Code Assist envelope, not in the
+                    // Gemini body or URL.
+                    crate::wire::wrap_code_assist(&bytes, upstream_model).map_err(|err| {
+                        error!(
+                            "code assist envelope failed request_id={} error={err}",
+                            ctx.req_id
+                        );
+                        Box::new(conversion_error_response(HandlerError::Envelope(err)))
+                    })?
+                } else {
+                    if let Err(err) =
+                        patch_model_in_body(&mut bytes, api.to_format(), upstream_model)
+                    {
+                        error!("failed to patch model: {err} request_id={}", ctx.req_id);
+                    }
+                    bytes
+                }
             }
-        }
-        Err(err) => {
-            error!(
-                "request conversion failed request_id={} from={} to={} error={}",
-                ctx.req_id, route_info.client_format, to_format, err
-            );
-            return Err(Box::new(conversion_error_response(err)));
-        }
-    };
+            Err(err) => {
+                error!(
+                    "request conversion failed request_id={} from={} to={} error={}",
+                    ctx.req_id, route_info.client_format, to_format, err
+                );
+                return Err(Box::new(conversion_error_response(err)));
+            }
+        };
 
     // Re-inject cached Gemini thoughtSignature fields on replay when the
     // upstream speaks Gemini (including Code Assist envelopes).
@@ -125,9 +127,11 @@ pub(crate) async fn convert_and_build_upstream(
     let mut masking_ms: u64 = 0;
     if privacy_cfg.is_active_for(provider.privacy) {
         let mask_start = std::time::Instant::now();
-        if let Some((redacted, summary)) =
-            crate::privacy::redact_request_bytes(&converted_body, to_format, privacy_cfg.tool_results)
-        {
+        if let Some((redacted, summary)) = crate::privacy::redact_request_bytes(
+            &converted_body,
+            to_format,
+            privacy_cfg.tool_results,
+        ) {
             converted_body = redacted;
             privacy_hits = summary.count;
             masking_ms = mask_start.elapsed().as_millis() as u64;
@@ -318,9 +322,11 @@ pub(crate) async fn convert_and_build_upstream(
         log_ctx.rectified = false;
         let pricing = crate::pricing::PricingCatalogStore::global();
         let user_prices = &state.config.get().pricing;
-        if let Some((price, version)) =
-            pricing.resolve(user_prices, &provider.name, &[upstream_model, &ctx.client_model])
-        {
+        if let Some((price, version)) = pricing.resolve(
+            user_prices,
+            &provider.name,
+            &[upstream_model, &ctx.client_model],
+        ) {
             log_ctx.price = Some(price);
             log_ctx.price_version = Some(version);
         } else {

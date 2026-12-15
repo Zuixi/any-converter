@@ -279,9 +279,11 @@ pub async fn forward(
     };
 
     let api_key = management_key(home, false)?;
-    let mut response = send_once(&api_key).await.map_err(|error| ProxyError::Unreachable {
-        message: error.to_string(),
-    })?;
+    let mut response = send_once(&api_key)
+        .await
+        .map_err(|error| ProxyError::Unreachable {
+            message: error.to_string(),
+        })?;
     // If the cached management key was rotated, refresh from the keychain once.
     if response.status() == reqwest::StatusCode::UNAUTHORIZED {
         let refreshed_key = management_key(home, true)?;
