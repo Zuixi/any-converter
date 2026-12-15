@@ -112,6 +112,13 @@ pub fn create_router(config: ServerConfig) -> Router {
 
 /// Build the process-local runtime state owned by the server crate.
 pub fn build_app_state(config: ServerConfig) -> Arc<AppState> {
+    build_app_state_with_sqlite(config).0
+}
+
+/// Build the process-local runtime state alongside its shared SQLite writer handle.
+pub(crate) fn build_app_state_with_sqlite(
+    config: ServerConfig,
+) -> (Arc<AppState>, Option<crate::storage::SqliteStorage>) {
     let log_dir = config.logging.dir.clone();
     let sqlite = crate::storage::open_sqlite_storage_for_log_dir(log_dir.as_deref());
     // The JSONL usage file is an operator convenience mirror, not the store:
@@ -172,7 +179,7 @@ pub fn build_app_state(config: ServerConfig) -> Arc<AppState> {
         config.server.api_key.clone(),
     ));
     agents.set_catalog(catalog_from_config(&config));
-    Arc::new(AppState {
+    let state = Arc::new(AppState {
         config: crate::handlers::LiveConfig::new(config),
         client,
         accounts,
@@ -182,7 +189,8 @@ pub fn build_app_state(config: ServerConfig) -> Arc<AppState> {
         request_logger,
         hosts,
         agents,
-    })
+    });
+    (state, sqlite)
 }
 
 /// Create a router with a pre-built `AppState`, enabling test injection of

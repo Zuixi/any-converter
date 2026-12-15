@@ -271,6 +271,18 @@ pub(crate) async fn convert_and_build_upstream(
         log_ctx.upstream_model = upstream_model.to_string();
         log_ctx.upstream_url = url.clone();
         log_ctx.upstream_request_body = converted_body.clone();
+        let pricing = crate::pricing::PricingCatalogStore::global();
+        let user_prices = &state.config.get().pricing;
+        if let Some((price, version)) =
+            pricing.resolve(user_prices, &provider.name, &[upstream_model, &ctx.client_model])
+        {
+            log_ctx.price = Some(price);
+            log_ctx.price_version = Some(version);
+        } else {
+            log_ctx.price = None;
+            log_ctx.price_version = None;
+            pricing.notify_unpriced();
+        }
     }
 
     Ok(AccountStep::Ready {
