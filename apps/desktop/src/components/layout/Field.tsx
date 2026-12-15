@@ -11,10 +11,10 @@ export function Field({
   children: React.ReactNode;
 }) {
   return (
-    <label className="grid gap-2">
+    <label className="grid gap-1.5">
       <Label>{label}</Label>
       {children}
-      <span className="text-xs leading-5 text-muted-foreground">{help}</span>
+      {help ? <span className="text-xs leading-relaxed text-muted-foreground">{help}</span> : null}
     </label>
   );
 }

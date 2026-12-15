@@ -15,15 +15,17 @@ export function ProviderIcon({
   size = "md",
   className = "",
 }: ProviderIconLookup & {
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "lg";
   className?: string;
 }) {
   const icon = providerIconSource({ id, name, baseUrl });
   const tileClass =
     size === "sm"
-      ? "grid h-6 w-6 shrink-0 place-items-center rounded-md bg-muted text-foreground"
-      : "grid h-7 w-7 shrink-0 place-items-center rounded-md bg-muted text-foreground";
-  const glyphClass = size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4";
+      ? "grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-muted/80 text-foreground ring-1 ring-inset ring-border/60"
+      : size === "lg"
+        ? "grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-muted/80 text-foreground ring-1 ring-inset ring-border/60"
+        : "grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-muted/80 text-foreground ring-1 ring-inset ring-border/60";
+  const glyphClass = size === "sm" ? "h-4 w-4" : size === "lg" ? "h-5 w-5" : "h-4 w-4";
 
   if (icon.kind === "monogram") {
     return (

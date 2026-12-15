@@ -1,13 +1,12 @@
 import { useMemo, useState } from "react";
 import { useI18n } from "@any-converter/core";
-import { Button, Input } from "@any-converter/ui";
+import { Button, Input, SegmentedControl } from "@any-converter/ui";
 
 import {
   PLUGIN_CATALOG,
   PRESET_ALIASES,
   PROVIDER_PRESETS,
   SUBSCRIPTION_PRESETS,
-  type PresetKind,
 } from "../../lib/constants";
 import {
   management,
@@ -21,39 +20,90 @@ import { ErrorBanner } from "../layout/ErrorBanner";
 import { Field } from "../layout/Field";
 import { ProviderIcon } from "./ProviderIcon";
 import { SignInFlow } from "./SignInFlow";
-import { VendorProviderModal } from "./VendorProviderModal";
+import { VendorProviderForm } from "./VendorProviderModal";
 import { accountForTask, useProvidersStrings } from "./strings";
 
+type SheetTab = "api_keys" | "subscriptions" | "custom";
+
+/** Curated visual grouping for the API Keys tab so 19 presets scan effortlessly. */
+const POPULAR_IDS = new Set([
+  "openai",
+  "anthropic",
+  "gemini",
+  "deepseek",
+  "xai",
+  "mistral",
+  "groq",
+  "together",
+  "fireworks",
+]);
+const DOMESTIC_IDS = new Set([
+  "moonshot",
+  "minimax",
+  "zhipu",
+  "dashscope",
+  "volcengine",
+  "siliconflow",
+  "stepfun",
+]);
+
+function hostLabel(baseUrl: string): string {
+  if (!baseUrl) return "";
+  try {
+    const parsed = new URL(baseUrl);
+    return parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
+  } catch {
+    return baseUrl;
+  }
+}
+
 /**
- * On-demand onboarding dialog: sign in to a subscription, install-and-sign-in
- * to a plugin, or configure a vendor/relay API key.
+ * Spacious 2-step onboarding dialog:
+ * - Step 1: pick via calm segmented tabs (`API Keys` / `Subscriptions` / `Custom & Plugins`)
+ *   or search across all categories at once.
+ * - Step 2: configure an API-key preset in-place inside the SAME dialog with `← Back`
+ *   (no stacked modal-on-modal).
  */
 export function AddProviderSheet({
   accounts,
+  initialPresetId,
+  initialSubscription,
   onChanged,
   onClose,
 }: {
   accounts: AccountEntry[];
+  /** Jump straight into configuring a specific API-key preset (e.g. from empty state). */
+  initialPresetId?: string;
+  /** Jump straight into a subscription sign-in (e.g. from empty state). */
+  initialSubscription?: string;
   onChanged: () => Promise<void>;
   onClose: () => void;
 }) {
   const { t } = useI18n();
   const s = useProvidersStrings();
   const { describeError } = useServerRequest();
-  const [query, setQuery] = useState("");
 
-  // the one flow/form the sheet has open, if any
-  const [subscription, setSubscription] = useState<string>();
+  const [tab, setTab] = useState<SheetTab>("api_keys");
+  const [query, setQuery] = useState("");
+  const [presetId, setPresetId] = useState<string | undefined>(initialPresetId);
+  const [presetState, setPresetState] = useState<{
+    name: string;
+    baseUrl: string;
+    canAdd: boolean;
+    creating: boolean;
+  } | null>(null);
+  const [subscription, setSubscription] = useState<string | undefined>(initialSubscription);
   const [pluginEntry, setPluginEntry] = useState<InstalledPlugin | "installing" | undefined>();
   const [pluginSpec, setPluginSpec] = useState("");
-  const [presetId, setPresetId] = useState<string>();
   const [error, setError] = useState<string>();
 
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const searching = words.length > 0;
   const matches = (parts: (string | undefined)[]) =>
-    words.length === 0 || words.every((word) => parts.some((part) => part?.toLowerCase().includes(word)));
+    words.length === 0 ||
+    words.every((word) => parts.some((part) => part?.toLowerCase().includes(word)));
 
-  const vendorPresets = useMemo(
+  const matchedVendors = useMemo(
     () =>
       PROVIDER_PRESETS.filter(
         (preset) =>
@@ -69,12 +119,27 @@ export function AddProviderSheet({
     [query],
   );
 
-  const close = () => {
-    setSubscription(undefined);
-    setPluginEntry(undefined);
-    setPresetId(undefined);
-    setError(undefined);
-  };
+  const matchedSubs = useMemo(
+    () =>
+      SUBSCRIPTION_PRESETS.filter((preset) =>
+        matches([preset.label, preset.id, t(preset.noteKey)]),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [query, t],
+  );
+
+  const vendorGroups = useMemo(() => {
+    const popular = matchedVendors.filter((p) => POPULAR_IDS.has(p.id));
+    const domestic = matchedVendors.filter((p) => DOMESTIC_IDS.has(p.id));
+    const localRelay = matchedVendors.filter(
+      (p) => !POPULAR_IDS.has(p.id) && !DOMESTIC_IDS.has(p.id),
+    );
+    return [
+      { key: "popular", title: s.groupPopular, items: popular },
+      { key: "domestic", title: s.groupDomestic, items: domestic },
+      { key: "localRelay", title: s.groupLocalRelay, items: localRelay },
+    ].filter((group) => group.items.length > 0);
+  }, [matchedVendors, s.groupPopular, s.groupDomestic, s.groupLocalRelay]);
 
   const installPlugin = async (spec: string) => {
     setPluginEntry("installing");
@@ -92,143 +157,282 @@ export function AddProviderSheet({
     }
   };
 
-  const hasChildDialog =
+  const openPreset = (id: string) => {
+    const found = PROVIDER_PRESETS.find((entry) => entry.id === id) ?? PROVIDER_PRESETS[0];
+    setSubscription(undefined);
+    setPluginEntry(undefined);
+    setError(undefined);
+    setPresetState({ name: found.name, baseUrl: found.base_url, canAdd: false, creating: false });
+    setPresetId(id);
+  };
+
+  const backToPicker = () => {
+    setPresetId(undefined);
+    setPresetState(null);
+    setError(undefined);
+  };
+
+  // Step 2: In-place vendor / custom configuration with pinned footer (no modal stacking!).
+  if (presetId) {
+    const preset = PROVIDER_PRESETS.find((entry) => entry.id === presetId) ?? PROVIDER_PRESETS[0];
+    const isCustom = preset.id === "custom";
+    const iconName = isCustom ? presetState?.name || s.addCustom : preset.label;
+    const iconUrl = presetState?.baseUrl ?? preset.base_url;
+    const formId = "add-provider-vendor-form";
+
+    return (
+      <Dialog
+        size="lg"
+        title={
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={backToPicker}
+              className="inline-flex h-7 items-center gap-1 rounded-lg border bg-card px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              ← {s.back}
+            </button>
+            <ProviderIcon
+              id={isCustom ? undefined : preset.id}
+              name={iconName}
+              baseUrl={iconUrl}
+              size="sm"
+            />
+            <span>{isCustom ? s.addCustom : preset.label}</span>
+            {!isCustom && preset.keys_url && (
+              <a
+                className="text-xs font-normal text-muted-foreground underline hover:text-foreground"
+                href={preset.keys_url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {s.getAKey} ↗
+              </a>
+            )}
+          </div>
+        }
+        onClose={onClose}
+        footer={
+          <>
+            <Button type="button" variant="ghost" onClick={backToPicker}>
+              {s.cancel}
+            </Button>
+            <Button
+              type="submit"
+              form={formId}
+              disabled={!presetState?.canAdd}
+              data-testid="vendor-add"
+            >
+              {presetState?.creating ? s.adding : s.addProvider}
+            </Button>
+          </>
+        }
+      >
+        <VendorProviderForm
+          key={presetId}
+          presetId={presetId}
+          formId={formId}
+          onStateChange={setPresetState}
+          onCancel={backToPicker}
+          onDone={async () => {
+            await onChanged();
+            onClose();
+          }}
+        />
+      </Dialog>
+    );
+  }
+
+  const hasSignInModal =
     subscription !== undefined ||
-    presetId !== undefined ||
     (pluginEntry !== undefined && pluginEntry !== "installing" && !pluginEntry.error);
 
+  const tabOptions = [
+    { value: "api_keys" as const, label: s.tabApiKeys, count: PROVIDER_PRESETS.length - 1 },
+    { value: "subscriptions" as const, label: s.tabSubscriptions, count: SUBSCRIPTION_PRESETS.length },
+    { value: "custom" as const, label: s.tabCustom },
+  ];
+
   return (
-    <Dialog wide title={s.addTitle} onClose={onClose} escape={!hasChildDialog}>
+    <Dialog
+      size="xl"
+      title={s.addTitle}
+      subtitle={s.subtitle}
+      onClose={onClose}
+      escape={!hasSignInModal}
+    >
       <div className="grid gap-5" data-testid="add-provider-sheet">
-        <Input
-          value={query}
-          placeholder={s.addSearch}
-          onChange={(event) => setQuery(event.target.value)}
-          data-testid="add-provider-search"
-        />
+        {/* Search + category switcher */}
+        <div className="flex flex-wrap items-center gap-3">
+          <Input
+            className="min-w-[220px] flex-1"
+            value={query}
+            placeholder={s.addSearch}
+            onChange={(event) => setQuery(event.target.value)}
+            data-testid="add-provider-search"
+          />
+          {!searching && (
+            <SegmentedControl
+              options={tabOptions}
+              value={tab}
+              onChange={setTab}
+              ariaLabel={s.addTitle}
+            />
+          )}
+        </div>
 
-        {/* subscriptions: sign in, no key */}
-        <SheetSection title={s.sectionSubs} hint={s.sectionSubsHint}>
-          {SUBSCRIPTION_PRESETS.filter((preset) =>
-            matches([preset.label, preset.id, t(preset.noteKey)]),
-          ).map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              title={t(preset.noteKey)}
-              className="flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2 text-left text-[13px] transition-colors hover:border-primary/50"
-              data-testid={`sub-${preset.id}`}
-              onClick={() => {
-                setPluginEntry(undefined);
-                setPresetId(undefined);
-                setSubscription((current) => (current === preset.id ? undefined : preset.id));
-              }}
-            >
-              <ProviderIcon id={preset.id} name={preset.label} size="sm" />
-              <span className="flex flex-col items-start gap-0.5">
-                <span className="font-medium leading-tight">{preset.label}</span>
-                <span className="text-xs text-muted-foreground leading-tight">{preset.id}</span>
-              </span>
-            </button>
-          ))}
-        </SheetSection>
+        {/* Unified search results when typing */}
+        {searching ? (
+          <div className="grid gap-5">
+            {matchedSubs.length > 0 && (
+              <PickerGroup title={s.sectionSubs}>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {matchedSubs.map((preset) => (
+                    <SubscriptionTile
+                      key={preset.id}
+                      id={preset.id}
+                      label={preset.label}
+                      note={t(preset.noteKey)}
+                      onClick={() => {
+                        setPluginEntry(undefined);
+                        setSubscription(preset.id);
+                      }}
+                    />
+                  ))}
+                </div>
+              </PickerGroup>
+            )}
 
-        {/* plugins: installed for you when picked */}
-        <SheetSection title={s.sectionPlugins} hint={s.sectionPluginsHint}>
-          {PLUGIN_CATALOG.filter((entry) => matches([entry.label, entry.spec])).map((entry) => (
-            <button
-              key={entry.spec}
-              type="button"
-              className="flex flex-col items-start gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-[13px] transition-colors hover:border-primary/50"
-              data-testid={`plugin-${entry.label}`}
-              title={entry.note}
-              onClick={() => {
-                setSubscription(undefined);
-                setPresetId(undefined);
-                void installPlugin(entry.spec);
-              }}
-            >
-              <span className="font-medium">{entry.label}</span>
-              <span className="text-xs text-muted-foreground">plugin</span>
-            </button>
-          ))}
-          <div className="flex w-full flex-wrap items-end gap-2">
-            <div className="min-w-0 flex-1 max-w-sm">
-              <Field label={s.sectionPlugins} help="">
-                <Input
-                  value={pluginSpec}
-                  placeholder={s.pluginSpecPlaceholder}
-                  onChange={(event) => setPluginSpec(event.target.value)}
-                />
-              </Field>
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!pluginSpec.trim()}
-              onClick={() => void installPlugin(pluginSpec.trim())}
-            >
-              {s.installPlugin}
-            </Button>
-          </div>
-        </SheetSection>
+            {matchedVendors.length > 0 && (
+              <PickerGroup title={s.sectionVendors}>
+                <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-3">
+                  {matchedVendors.map((preset) => (
+                    <VendorTile
+                      key={preset.id}
+                      id={preset.id}
+                      label={preset.label}
+                      baseUrl={preset.base_url}
+                      onClick={() => openPreset(preset.id)}
+                    />
+                  ))}
+                </div>
+              </PickerGroup>
+            )}
 
-        {/* vendor keys */}
-        {(["vendor", "relay"] as PresetKind[]).map((kind) => {
-          const presets = vendorPresets.filter((preset) => preset.kind === kind);
-          if (presets.length === 0) return null;
-          return (
-            <SheetSection
-              key={kind}
-              title={kind === "vendor" ? s.sectionVendors : s.sectionRelays}
-              hint={kind === "vendor" ? s.sectionVendorsHint : s.sectionRelaysHint}
-            >
-              {presets.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className="flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2 text-left text-[13px] transition-colors hover:border-primary/50"
-                  data-testid={`preset-${preset.id}`}
-                  onClick={() => {
-                    setSubscription(undefined);
-                    setPluginEntry(undefined);
-                    setPresetId((current) => (current === preset.id ? undefined : preset.id));
-                  }}
+            {matchedSubs.length === 0 && matchedVendors.length === 0 && (
+              <div className="grid justify-items-center gap-3 rounded-xl border border-dashed bg-muted/20 px-4 py-8 text-center">
+                <p className="text-xs text-muted-foreground">{s.noMatches}</p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openPreset("custom")}
+                  data-testid="preset-custom"
                 >
-                  <ProviderIcon
-                    id={preset.id}
-                    name={preset.label}
-                    baseUrl={preset.base_url}
-                    size="sm"
-                  />
-                  <span className="flex flex-col items-start gap-0.5">
-                    <span className="font-medium leading-tight">{preset.label}</span>
-                    <span className="text-xs text-muted-foreground leading-tight">
-                      {preset.kind}
-                    </span>
-                  </span>
-                </button>
+                  {s.addCustom}
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : tab === "api_keys" ? (
+          <div className="grid gap-5">
+            {vendorGroups.map((group) => (
+              <PickerGroup key={group.key} title={group.title}>
+                <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-3">
+                  {group.items.map((preset) => (
+                    <VendorTile
+                      key={preset.id}
+                      id={preset.id}
+                      label={preset.label}
+                      baseUrl={preset.base_url}
+                      onClick={() => openPreset(preset.id)}
+                    />
+                  ))}
+                </div>
+              </PickerGroup>
+            ))}
+          </div>
+        ) : tab === "subscriptions" ? (
+          <div className="grid gap-3">
+            <p className="text-xs text-muted-foreground">{s.sectionSubsHint}</p>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {SUBSCRIPTION_PRESETS.map((preset) => (
+                <SubscriptionTile
+                  key={preset.id}
+                  id={preset.id}
+                  label={preset.label}
+                  note={t(preset.noteKey)}
+                  onClick={() => {
+                    setPluginEntry(undefined);
+                    setSubscription(preset.id);
+                  }}
+                />
               ))}
-              <button
-                type="button"
-                className="flex flex-col items-start gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-[13px] transition-colors hover:border-primary/50"
-                data-testid="preset-custom"
-                onClick={() => {
-                  setSubscription(undefined);
-                  setPluginEntry(undefined);
-                  setPresetId((current) => (current === "custom" ? undefined : "custom"));
-                }}
-              >
-                <span className="font-medium">{s.addCustom}</span>
-                <span className="text-xs text-muted-foreground">{s.addCustomHint}</span>
-              </button>
-            </SheetSection>
-          );
-        })}
+            </div>
+          </div>
+        ) : (
+          <div className="grid gap-4">
+            {/* Custom compatible endpoint */}
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5">
+              <div className="min-w-0 flex-1 space-y-1">
+                <h3 className="text-sm font-semibold">{s.customCardTitle}</h3>
+                <p className="text-xs text-muted-foreground">{s.customCardDesc}</p>
+              </div>
+              <Button onClick={() => openPreset("custom")} data-testid="preset-custom">
+                {s.addCustom} →
+              </Button>
+            </div>
+
+            {/* Plugins */}
+            <div className="grid gap-4 rounded-xl border bg-card p-5">
+              <div className="space-y-1">
+                <h3 className="text-sm font-semibold">{s.pluginCardTitle}</h3>
+                <p className="text-xs text-muted-foreground">{s.pluginCardDesc}</p>
+              </div>
+              {PLUGIN_CATALOG.length > 0 && (
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {PLUGIN_CATALOG.map((entry) => (
+                    <button
+                      key={entry.spec}
+                      type="button"
+                      className="flex flex-col items-start gap-0.5 rounded-xl border bg-background px-3.5 py-2.5 text-left text-[13px] transition-colors hover:border-primary/50"
+                      data-testid={`plugin-${entry.label}`}
+                      title={entry.note}
+                      onClick={() => {
+                        setSubscription(undefined);
+                        void installPlugin(entry.spec);
+                      }}
+                    >
+                      <span className="font-medium">{entry.label}</span>
+                      <span className="text-xs text-muted-foreground">{entry.spec}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-[220px] flex-1">
+                  <Field label={s.sectionPlugins} help="">
+                    <Input
+                      value={pluginSpec}
+                      placeholder={s.pluginSpecPlaceholder}
+                      onChange={(event) => setPluginSpec(event.target.value)}
+                    />
+                  </Field>
+                </div>
+                <Button
+                  variant="outline"
+                  disabled={!pluginSpec.trim() || pluginEntry === "installing"}
+                  onClick={() => void installPlugin(pluginSpec.trim())}
+                >
+                  {pluginEntry === "installing" ? s.installing : s.installPlugin}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {error && <ErrorBanner message={error} />}
 
-        {/* stacked child flows */}
+        {/* OAuth sign-in flow */}
         {subscription && (
           <SignInFlow
             key={subscription}
@@ -240,51 +444,29 @@ export function AddProviderSheet({
           />
         )}
 
-        {pluginEntry !== undefined && (
+        {pluginEntry !== undefined && pluginEntry !== "installing" && !pluginEntry.error && (
           <div className="grid gap-3 border-t pt-4" data-testid="plugin-flow">
-            {pluginEntry === "installing" ? (
-              <p className="text-[13px] text-muted-foreground">{s.installing}</p>
-            ) : pluginEntry.error ? (
-              <ErrorBanner message={`${s.installFailed}: ${pluginEntry.error}`} />
-            ) : (
-              <>
-                <p className="text-[13px] text-muted-foreground">
-                  {pluginEntry.spec} · {pluginEntry.providers.map((served) => served.id).join(", ")}
-                </p>
-                {pluginEntry.providers.map((served) => (
-                  <SignInFlow
-                    key={served.id}
-                    provider={`plugin:${served.id}`}
-                    spec={pluginEntry.spec}
-                    autoStart
-                    accounts={accounts}
-                    onDone={(task) => void finishSubscription(task)}
-                    onClose={() => setPluginEntry(undefined)}
-                  />
-                ))}
-              </>
-            )}
+            <p className="text-[13px] text-muted-foreground">
+              {pluginEntry.spec} · {pluginEntry.providers.map((served) => served.id).join(", ")}
+            </p>
+            {pluginEntry.providers.map((served) => (
+              <SignInFlow
+                key={served.id}
+                provider={`plugin:${served.id}`}
+                spec={pluginEntry.spec}
+                autoStart
+                accounts={accounts}
+                onDone={(task) => void finishSubscription(task)}
+                onClose={() => setPluginEntry(undefined)}
+              />
+            ))}
           </div>
-        )}
-
-        {presetId && (
-          <VendorProviderModal
-            key={presetId}
-            presetId={presetId}
-            onDone={async () => {
-              close();
-              await onChanged();
-              onClose();
-            }}
-            onClose={close}
-          />
         )}
       </div>
     </Dialog>
   );
 
-  /// The shared finish for sign-ins: bind the account to a provider named
-  /// after it (creating the provider when absent) and offer default routes.
+  /** Shared finish for sign-ins: bind account to provider and offer default routes. */
   async function finishSubscription(task: SignInTask) {
     if (task.state !== "done") {
       await onChanged();
@@ -301,14 +483,13 @@ export function AddProviderSheet({
         await onChanged();
         return;
       }
-      const existing = current.providers.find(
-        (provider) => provider.accounts.includes(account.id),
+      const existing = current.providers.find((provider) =>
+        provider.accounts.includes(account.id),
       );
       if (existing) {
         await onChanged();
         return;
       }
-      // A provider named after the subscription, bound to the account.
       const name = task.provider.startsWith("plugin:")
         ? task.provider.slice("plugin:".length)
         : task.provider;
@@ -327,24 +508,69 @@ export function AddProviderSheet({
   }
 }
 
-/** One titled group of tiles. */
-function SheetSection({
-  title,
-  hint,
-  children,
-}: {
-  title: string;
-  hint: string;
-  children: React.ReactNode;
-}) {
+function PickerGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="grid gap-2">
-      <div className="flex items-baseline gap-2">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        <span className="text-xs text-muted-foreground">{hint}</span>
-      </div>
-      <div className="flex flex-wrap gap-2">{children}</div>
+    <section className="grid gap-2.5">
+      <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+        {title}
+      </h3>
+      {children}
     </section>
   );
 }
 
+function VendorTile({
+  id,
+  label,
+  baseUrl,
+  onClick,
+}: {
+  id: string;
+  label: string;
+  baseUrl: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="group flex items-center gap-3 rounded-xl border bg-card px-3.5 py-2.5 text-left transition-all hover:border-primary/50 hover:bg-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      data-testid={`preset-${id}`}
+      onClick={onClick}
+    >
+      <ProviderIcon id={id} name={label} baseUrl={baseUrl} size="md" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-medium leading-tight">{label}</span>
+        <span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
+          {hostLabel(baseUrl)}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function SubscriptionTile({
+  id,
+  label,
+  note,
+  onClick,
+}: {
+  id: string;
+  label: string;
+  note: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="group flex items-start gap-3 rounded-xl border bg-card p-3.5 text-left transition-all hover:border-primary/50 hover:bg-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      data-testid={`sub-${id}`}
+      onClick={onClick}
+    >
+      <ProviderIcon id={id} name={label} size="lg" />
+      <span className="min-w-0 flex-1 space-y-0.5">
+        <span className="block text-[13px] font-semibold leading-tight">{label}</span>
+        <span className="block text-xs leading-relaxed text-muted-foreground">{note}</span>
+      </span>
+    </button>
+  );
+}

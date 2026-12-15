@@ -1,9 +1,19 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { useI18n } from "@any-converter/core";
+import {
+  Badge,
+  Button,
+  Input,
+  SegmentedControl,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@any-converter/ui";
 
-import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@any-converter/ui";
-
-import { AUTH_SCHEME_OPTIONS, SUBSCRIPTION_PRESETS } from "../../lib/constants";
+import { AUTH_SCHEME_OPTIONS, PROVIDER_FORMATS, SUBSCRIPTION_PRESETS } from "../../lib/constants";
 import {
   management,
   useServerRequest,
@@ -14,16 +24,25 @@ import {
   type SignInTask,
 } from "../../lib/management";
 import type { ProviderCardView } from "../../hooks/useProvidersOverview";
+import { Dialog } from "../layout/Dialog";
 import { ErrorBanner } from "../layout/ErrorBanner";
 import { Field } from "../layout/Field";
 import { ModelPicker, type PickerModel } from "./ModelPicker";
-import { Dialog } from "../layout/Dialog";
 import { ProviderIcon } from "./ProviderIcon";
 import { SignInFlow } from "./SignInFlow";
 import { accountForTask, parseManualModels, useProvidersStrings } from "./strings";
 
-/** Sections of the detail dialog; accounts and models often cross-reference,
- * so this is one scroll, not tabs. */
+type DetailTab = "overview" | "models" | "accounts";
+
+function formatLabel(value: string): string {
+  return PROVIDER_FORMATS.find((item) => item.value === value)?.label ?? value;
+}
+
+/**
+ * Calm, 3-tab provider inspector with pinned header and pinned footer so
+ * overview settings, model selection, and account bindings each have room
+ * to breathe instead of fighting inside one long scroll.
+ */
 export function ProviderDetailDialog({
   card,
   globalPrivacyEnabled = false,
@@ -41,30 +60,38 @@ export function ProviderDetailDialog({
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) {
+  const { t } = useI18n();
   const s = useProvidersStrings();
   const { describeError } = useServerRequest();
+  const [tab, setTab] = useState<DetailTab>("overview");
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
-  // — models editing (from the old providers page, kept whole) —
   const [models, setModels] = useState<string[]>(card.exposed);
   const [report, setReport] = useState<DiscoveryReport>();
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [manual, setManual] = useState("");
   const [scheme, setScheme] = useState(card.provider.auth_scheme);
   const [privacyMode, setPrivacyMode] = useState<"default" | "on" | "off">(() =>
     card.provider.privacy === true ? "on" : card.provider.privacy === false ? "off" : "default",
   );
-
   const [addingAccount, setAddingAccount] = useState<string | undefined>(undefined);
+
+  const { provider } = card;
+  const isPlugin = provider.plugin;
 
   const loadModels = async (refresh: boolean) => {
     setLoading(true);
+    setError(undefined);
     try {
-      const next = await management.getProviderModels(card.provider.name, refresh);
+      const next = await management.getProviderModels(provider.name, refresh);
       setReport(next);
       if (next.status === "ok") {
-        setModels((current) => (current.length > 0 ? current : next.models.map((model) => model.id)));
+        setModels((current) =>
+          current.length > 0 ? current : next.models.map((model) => model.id),
+        );
       }
       await onChanged();
     } catch (cause) {
@@ -89,24 +116,23 @@ export function ProviderDetailDialog({
 
   const save = async () => {
     setError(undefined);
+    setSaving(true);
     try {
       const current = await management.getConfig();
-      const fresh = current.providers.find((entry) => entry.name === card.provider.name);
+      const fresh = current.providers.find((entry) => entry.name === provider.name);
       if (!fresh) {
-        throw new Error(`provider ${card.provider.name} no longer exists`);
+        throw new Error(`provider ${provider.name} no longer exists`);
       }
-      // Preserve upstream rewrites and wildcard entries; only the exposed
-      // set changes (the old page's rule, kept).
       const preserved = Object.entries(fresh.model_map).filter(
         ([model]) => model.includes("*") || model.includes("?"),
       );
       const patch: {
         name: string;
         model_map?: Record<string, string>;
-        auth_scheme?: typeof card.provider.auth_scheme;
+        auth_scheme?: typeof provider.auth_scheme;
         accounts?: string[];
         privacy?: boolean | null;
-      } = { name: card.provider.name };
+      } = { name: provider.name };
       if (models.length > 0) {
         patch.model_map = Object.fromEntries([
           ...preserved,
@@ -126,263 +152,359 @@ export function ProviderDetailDialog({
       await onChanged();
     } catch (cause) {
       setError(describeError(cause));
+    } finally {
+      setSaving(false);
     }
   };
 
-  const { provider } = card;
-  const isPlugin = provider.plugin;
+  const copyBaseUrl = async () => {
+    if (!provider.base_url) return;
+    try {
+      await navigator.clipboard.writeText(provider.base_url);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 1500);
+    } catch {
+      setCopiedUrl(false);
+    }
+  };
+
+  const tabOptions = [
+    { value: "overview" as const, label: s.tabOverview },
+    { value: "models" as const, label: s.tabModels, count: models.length },
+    {
+      value: "accounts" as const,
+      label: s.tabAccounts,
+      count: card.accounts.length > 0 ? card.accounts.length : undefined,
+    },
+  ];
+
+  const privacyOptions = [
+    {
+      value: "default" as const,
+      label: globalPrivacyEnabled ? s.privacyInheritOn : s.privacyInheritOff,
+    },
+    { value: "on" as const, label: s.privacyOn },
+    { value: "off" as const, label: s.privacyOff },
+  ];
 
   return (
     <Dialog
-      wide
+      size="lg"
       escape={addingAccount === undefined}
       title={
-        <span className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <ProviderIcon
             id={card.accounts[0]?.provider}
             name={provider.name}
             baseUrl={provider.base_url}
+            size="md"
           />
-          {provider.name}
-          <span className="text-sm font-normal text-muted-foreground">{provider.format}</span>
-        </span>
+          <span>{provider.name}</span>
+          <Badge variant="secondary">{formatLabel(provider.format)}</Badge>
+          {provider.privacy_effective && <Badge variant="secondary">{s.privacyBadge}</Badge>}
+        </div>
       }
       onClose={onClose}
+      footer={
+        <div className="flex w-full items-center justify-between gap-3">
+          <span className="min-w-0 truncate text-xs font-medium text-ok">{notice ?? ""}</span>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              {s.close}
+            </Button>
+            <Button disabled={saving} onClick={() => void save()}>
+              {s.saveChanges}
+            </Button>
+          </div>
+        </div>
+      }
     >
-      {/* ① access */}
-      <section className="grid gap-3">
-        <h3 className="text-sm font-semibold">{s.sectionAccess}</h3>
-        {card.accounts.length > 0 && (
-          <ul className="grid gap-2">
-            {card.accounts.map((account, index) => (
-              <li
-                key={account.id}
-                className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm"
-                data-account-row={account.id}
-              >
-                <span className="min-w-0 flex-1 truncate" title={account.id}>
-                  {account.account || account.id}
+      <div className="grid gap-5">
+        <SegmentedControl
+          options={tabOptions}
+          value={tab}
+          onChange={setTab}
+          ariaLabel={provider.name}
+        />
+
+        {error && <ErrorBanner message={error} />}
+
+        {/* Tab 1: Overview */}
+        {tab === "overview" && (
+          <div className="grid gap-4">
+            {card.circuits.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warn/40 bg-warn-soft/30 px-4 py-3 text-xs">
+                <span className="font-medium">
+                  {card.circuits
+                    .map((c) => {
+                      const label =
+                        c.state === "open"
+                          ? s.circuitOpen
+                          : c.state === "cooldown"
+                            ? s.circuitCooldown
+                            : s.circuitHalfOpen;
+                      const target = c.account ? c.account : c.provider;
+                      return `${target}: ${label}${c.remaining_secs > 0 ? ` (${c.remaining_secs}s)` : ""}`;
+                    })
+                    .join(" · ")}
                 </span>
-                <QuotaInline quota={quotaOf(account.id)} />
-                {index > 0 && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void moveUp(card, account.id, card.accounts)}
-                  >
-                    ↑ {s.moveUp}
-                  </Button>
-                )}
                 <Button
                   size="sm"
-                  variant="destructive"
-                  onClick={() => void removeAccount(account.id)}
+                  variant="outline"
+                  onClick={() =>
+                    void management
+                      .resetResilience(provider.name)
+                      .then(() => onChanged())
+                      .catch((cause) => setError(describeError(cause)))
+                  }
                 >
-                  {s.removeAccount}
+                  {s.circuitReset}
                 </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="text-xs text-muted-foreground">{s.orderHint}</p>
-        {isPlugin ? (
-          <p className="text-sm text-muted-foreground">
-            {s.pluginManaged} ·{" "}
-            {plugins.find((entry) => entry.providers.some((served) => served.id === accountPrefix(card)))
-              ?.spec ?? ""}
-          </p>
-        ) : !addingAccount ? (
-          card.accounts.length > 0 ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="w-fit"
-              onClick={() => setAddingAccount(card.accounts[0]?.id.split(":")[0] ?? "gemini")}
-            >
-              {s.addAccount}
-            </Button>
-          ) : (
-            // Key-based provider: pick which subscription to sign in, then
-            // the finished account is bound (the key stops being used).
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="w-64">
-                <Field label={s.addAccount} help={s.accessSwitchNote}>
-                  <Select value="" onValueChange={(id) => setAddingAccount(id)}>
+              </div>
+            )}
+
+            {/* Connection & Auth */}
+            <div className="grid gap-4 rounded-xl border bg-card p-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label={s.baseUrl} help="">
+                  <div className="flex gap-2">
+                    <Input
+                      className="min-w-0 flex-1 font-mono text-xs"
+                      value={provider.base_url || "—"}
+                      readOnly
+                    />
+                    {provider.base_url && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="shrink-0"
+                        onClick={() => void copyBaseUrl()}
+                      >
+                        {copiedUrl ? s.copied : s.copy}
+                      </Button>
+                    )}
+                  </div>
+                </Field>
+
+                <Field label={s.authScheme} help="">
+                  <Select value={scheme} onValueChange={(next) => setScheme(next as typeof scheme)}>
                     <SelectTrigger>
-                      <SelectValue placeholder={s.sectionSubs} />
+                      <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {SUBSCRIPTION_PRESETS.map((preset) => (
-                        <SelectItem key={preset.id} value={preset.id}>
-                          {preset.label}
+                      {AUTH_SCHEME_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {t(option.labelKey)}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </Field>
               </div>
+
+              <div className="flex flex-wrap items-center gap-3 border-t pt-3">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={loading}
+                  onClick={() => void loadModels(true)}
+                >
+                  {loading ? s.probing : s.probeAgain}
+                </Button>
+                {report?.status === "ok" && (
+                  <span className="text-xs font-medium text-ok">
+                    {s.discoveryOk} · {report.count} ({report.latency_ms} ms)
+                  </span>
+                )}
+                {report && report.status !== "ok" && report.error && (
+                  <span className="text-xs font-medium text-drift">
+                    {s.discoveryFailed} — {report.error.message}
+                    {report.error.hint ? ` (${report.error.hint})` : ""}
+                  </span>
+                )}
+              </div>
             </div>
-          )
-        ) : null}
-        {addingAccount && (
-          <SignInFlow
-            provider={addingAccount}
-            accounts={allAccounts}
-            onDone={(task) => void attachSignedIn(task)}
-            onClose={() => setAddingAccount(undefined)}
-          />
-        )}
-      </section>
 
-      {/* ② basics + probe */}
-      <section className="grid gap-3 border-t pt-4">
-        <h3 className="text-sm font-semibold">{s.sectionBasic}</h3>
-        <div className="grid gap-3 md:grid-cols-2">
-          <Field label={s.baseUrl} help="">
-            <Input value={provider.base_url} readOnly />
-          </Field>
-          <Field label={s.authScheme} help="">
-            <Select value={scheme} onValueChange={(next) => setScheme(next as typeof scheme)}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {AUTH_SCHEME_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.labelKey.slice(option.labelKey.lastIndexOf(".") + 1)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-        </div>
-        <Field label={s.privacyFilter} help={s.privacyFilterHelp}>
-          <Select
-            value={privacyMode}
-            onValueChange={(next) => setPrivacyMode(next as "default" | "on" | "off")}
-          >
-            <SelectTrigger className="max-w-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="default">
-                {globalPrivacyEnabled ? s.privacyInheritOn : s.privacyInheritOff}
-              </SelectItem>
-              <SelectItem value="on">{s.privacyOn}</SelectItem>
-              <SelectItem value="off">{s.privacyOff}</SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
-        {card.circuits.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warn/40 bg-warn-soft/30 px-3 py-2 text-xs">
-            <span>
-              {card.circuits
-                .map((c) => {
-                  const label =
-                    c.state === "open"
-                      ? s.circuitOpen
-                      : c.state === "cooldown"
-                        ? s.circuitCooldown
-                        : s.circuitHalfOpen;
-                  const target = c.account ? `${c.account}` : c.provider;
-                  return `${target}: ${label}${c.remaining_secs > 0 ? ` (${c.remaining_secs}s)` : ""}`;
-                })
-                .join(" · ")}
-            </span>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                void management
-                  .resetResilience(card.provider.name)
-                  .then(() => onChanged())
-                  .catch((cause) => setError(describeError(cause)))
-              }
-            >
-              {s.circuitReset}
-            </Button>
+            {/* Outbound Privacy */}
+            <div className="grid gap-2.5 rounded-xl border bg-card p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[13px] font-medium">{s.privacyFilter}</span>
+                <SegmentedControl
+                  options={privacyOptions}
+                  value={privacyMode}
+                  onChange={setPrivacyMode}
+                  ariaLabel={s.privacyFilter}
+                />
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">{s.privacyFilterHelp}</p>
+            </div>
+
+            {/* Routes summary */}
+            <div className="grid gap-2.5 rounded-xl border bg-card p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] font-medium">{s.sectionRoutes}</span>
+                <Link
+                  className="text-xs font-medium text-primary hover:underline"
+                  to="/routes"
+                  onClick={onClose}
+                >
+                  {s.gotoRoutes} →
+                </Link>
+              </div>
+              {card.routePatterns.length === 0 ? (
+                <p className="text-xs text-muted-foreground">{s.noRoutes}</p>
+              ) : (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {card.routePatterns.map((pattern) => (
+                    <code
+                      key={pattern}
+                      className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs"
+                    >
+                      {pattern}
+                    </code>
+                  ))}
+                  <span className="text-xs text-muted-foreground">
+                    · {card.routePatterns.length} {s.routePatterns}
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={loading}
-            onClick={() => void loadModels(true)}
-          >
-            {loading ? s.probing : s.probeAgain}
-          </Button>
-          {report?.status === "ok" && (
-            <span className="text-xs font-medium text-ok">
-              {s.discoveryOk} · {report.count} ({report.latency_ms} ms)
-            </span>
-          )}
-          {report && report.status !== "ok" && report.error && (
-            <span className="text-xs font-medium text-drift">
-              {s.discoveryFailed} — {report.error.message}
-              {report.error.hint ? ` (${report.error.hint})` : ""}
-            </span>
-          )}
-        </div>
-      </section>
 
-      {/* ③ models */}
-      <section className="grid gap-3 border-t pt-4">
-        <h3 className="text-sm font-semibold">{s.sectionModels}</h3>
-        <ModelPicker
-          models={pickerModels}
-          selected={models}
-          onChange={setModels}
-          labels={{
-            search: s.searchModels,
-            selectAll: s.selectAll,
-            clear: s.clearSelection,
-            empty: s.noModelsFound,
-            noMatches: s.noMatches,
-            selectedCount: s.selectedCount,
-          }}
-        />
-        <Field label={s.manualModels} help={s.manualModelsHelp}>
-          <Input
-            value={manual}
-            onChange={(event) => {
-              setManual(event.target.value);
-              const ids = parseManualModels(event.target.value);
-              setModels((current) => [...new Set([...current, ...ids])]);
-            }}
-          />
-        </Field>
-      </section>
+        {/* Tab 2: Models */}
+        {tab === "models" && (
+          <div className="grid gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">{s.modelsHint}</p>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={loading}
+                onClick={() => void loadModels(true)}
+              >
+                {loading ? s.probing : s.refreshModels}
+              </Button>
+            </div>
 
-      {/* ④ routes (read-only; editing lives on the Routes page) */}
-      <section className="grid gap-2 border-t pt-4">
-        <h3 className="text-sm font-semibold">{s.sectionRoutes}</h3>
-        {card.routePatterns.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{s.noRoutes}</p>
-        ) : (
-          <div className="flex flex-wrap gap-1.5">
-            {card.routePatterns.map((pattern) => (
-              <code key={pattern} className="rounded bg-muted px-2 py-0.5 text-xs">
-                {pattern}
-              </code>
-            ))}
-            <span className="text-xs text-muted-foreground">
-              · {card.routePatterns.length} {s.routePatterns}
-            </span>
+            <ModelPicker
+              models={pickerModels}
+              selected={models}
+              onChange={setModels}
+              labels={{
+                search: s.searchModels,
+                selectAll: s.selectAll,
+                clear: s.clearSelection,
+                empty: s.noModelsFound,
+                noMatches: s.noMatches,
+                selectedCount: s.selectedCount,
+              }}
+            />
+
+            <Field label={s.manualModels} help={s.manualModelsHelp}>
+              <Input
+                value={manual}
+                placeholder="e.g. deepseek-reasoner, gpt-4.1"
+                onChange={(event) => {
+                  setManual(event.target.value);
+                  const ids = parseManualModels(event.target.value);
+                  setModels((current) => [...new Set([...current, ...ids])]);
+                }}
+              />
+            </Field>
           </div>
         )}
-        <Link className="w-fit text-sm underline" to="/routes" onClick={onClose}>
-          {s.gotoRoutes} →
-        </Link>
-      </section>
 
-      {error && <ErrorBanner message={error} />}
-      {notice && <p className="text-xs font-medium text-ok">{notice}</p>}
-      <div className="flex justify-end gap-2 border-t pt-4">
-        <Button variant="ghost" onClick={onClose}>
-          {s.close}
-        </Button>
-        <Button onClick={() => void save()}>{s.saveModels}</Button>
+        {/* Tab 3: Accounts */}
+        {tab === "accounts" && (
+          <div className="grid gap-4">
+            {card.accounts.length > 0 && (
+              <div className="grid gap-2">
+                <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+                  {card.accounts.map((account, index) => (
+                    <li
+                      key={account.id}
+                      className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm"
+                      data-account-row={account.id}
+                    >
+                      <ProviderIcon id={account.provider} name={account.provider} size="sm" />
+                      <span className="min-w-0 flex-1 truncate font-medium" title={account.id}>
+                        {account.account || account.id}
+                      </span>
+                      <QuotaInline quota={quotaOf(account.id)} />
+                      {index > 0 && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void moveUp(card, account.id, card.accounts)}
+                        >
+                          ↑ {s.moveUp}
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-muted-foreground hover:text-drift"
+                        onClick={() => void removeAccount(account.id)}
+                      >
+                        {s.removeAccount}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs text-muted-foreground">{s.orderHint}</p>
+              </div>
+            )}
+
+            {isPlugin ? (
+              <div className="rounded-xl border bg-card p-4 text-xs text-muted-foreground">
+                {s.pluginManaged} ·{" "}
+                {plugins.find((entry) =>
+                  entry.providers.some((served) => served.id === accountPrefix(card)),
+                )?.spec ?? ""}
+              </div>
+            ) : !addingAccount ? (
+              card.accounts.length > 0 ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="w-fit"
+                  onClick={() => setAddingAccount(card.accounts[0]?.id.split(":")[0] ?? "gemini")}
+                >
+                  + {s.addAccount}
+                </Button>
+              ) : (
+                <div className="rounded-xl border bg-card p-4">
+                  <div className="max-w-xs">
+                    <Field label={s.addAccount} help={s.accessSwitchNote}>
+                      <Select value="" onValueChange={(id) => setAddingAccount(id)}>
+                        <SelectTrigger>
+                          <SelectValue placeholder={s.sectionSubs} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {SUBSCRIPTION_PRESETS.map((preset) => (
+                            <SelectItem key={preset.id} value={preset.id}>
+                              {preset.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </div>
+                </div>
+              )
+            ) : null}
+
+            {addingAccount && (
+              <SignInFlow
+                provider={addingAccount}
+                accounts={allAccounts}
+                onDone={(task) => void attachSignedIn(task)}
+                onClose={() => setAddingAccount(undefined)}
+              />
+            )}
+          </div>
+        )}
       </div>
     </Dialog>
   );
@@ -398,8 +520,6 @@ export function ProviderDetailDialog({
     ids[at] = above;
     setError(undefined);
     try {
-      // The order file keys by the account's provider prefix (gemini, …),
-      // not the config provider's name.
       await management.saveAccountOrder(accountId.split(":")[0] ?? target.provider.name, ids);
       await onChanged();
     } catch (cause) {
@@ -417,8 +537,6 @@ export function ProviderDetailDialog({
     }
   }
 
-  /// Bind the account a finished sign-in stored to this provider (setting
-  /// accounts makes the api key unused — the config's own semantics).
   async function attachSignedIn(task: SignInTask) {
     if (task.state !== "done") {
       await onChanged();
@@ -435,7 +553,7 @@ export function ProviderDetailDialog({
       }
       const accounts = [...new Set([...provider.accounts, account.id])];
       await management.patchConfig(current.revision, {
-        upsert_providers: [{ name: card.provider.name, accounts }],
+        upsert_providers: [{ name: provider.name, accounts }],
       });
       setAddingAccount(undefined);
       setNotice(s.savedNotice);
@@ -446,7 +564,6 @@ export function ProviderDetailDialog({
   }
 }
 
-/** The sign-in provider prefix of a provider's first account. */
 function accountPrefix(card: ProviderCardView): string {
   return card.provider.accounts[0]?.split(":")[0] ?? "";
 }
