@@ -6,5 +6,8 @@ export * from "./atoms/input";
 export * from "./atoms/label";
 export * from "./atoms/select";
 export * from "./atoms/textarea";
+export * from "./molecules/alert-banner";
 export * from "./molecules/format-selector";
 export * from "./molecules/json-editor";
+export * from "./molecules/page-header";
+export * from "./molecules/segmented-control";

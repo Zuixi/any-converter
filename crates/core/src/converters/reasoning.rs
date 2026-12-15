@@ -2,9 +2,9 @@ use crate::formats::claude::ThinkingConfig;
 
 /// Maps an OpenAI-style reasoning effort string to a Claude `ThinkingConfig`.
 ///
-/// Supported effort values: `none`, `low`, `medium`, `high`. Unknown values are
-/// treated as `medium` to keep the request valid for upstream providers that
-/// emit non-standard effort labels.
+/// Supported effort values: `none`, `low`, `medium`, `high`, `xhigh`, `max`.
+/// Unknown values are treated as `medium` to keep the request valid for
+/// upstream providers that emit non-standard effort labels.
 pub fn reasoning_effort_to_thinking(
     effort: Option<&str>,
     max_tokens: u32,
@@ -19,6 +19,14 @@ pub fn reasoning_effort_to_thinking(
             r#type: "enabled".into(),
             budget_tokens: max_tokens.max(4096),
         }),
+        "xhigh" => Some(ThinkingConfig {
+            r#type: "enabled".into(),
+            budget_tokens: max_tokens.max(16_384),
+        }),
+        "max" => Some(ThinkingConfig {
+            r#type: "enabled".into(),
+            budget_tokens: max_tokens.max(32_768),
+        }),
         _ => Some(ThinkingConfig {
             r#type: "enabled".into(),
             budget_tokens: max_tokens.max(2048),
@@ -28,20 +36,22 @@ pub fn reasoning_effort_to_thinking(
 
 /// Maps a Claude `ThinkingConfig` back to an OpenAI-style reasoning effort string.
 pub fn thinking_to_reasoning_effort(thinking: &ThinkingConfig) -> Option<String> {
-    if thinking.r#type != "enabled" {
-        return Some("none".into());
+    match thinking.r#type.as_str() {
+        "adaptive" => Some("xhigh".into()),
+        "enabled" => Some(
+            (if thinking.budget_tokens <= 1024 {
+                "low"
+            } else if thinking.budget_tokens >= 16_384 {
+                "xhigh"
+            } else if thinking.budget_tokens >= 4096 {
+                "high"
+            } else {
+                "medium"
+            })
+            .into(),
+        ),
+        _ => Some("none".into()),
     }
-
-    Some(
-        (if thinking.budget_tokens <= 1024 {
-            "low"
-        } else if thinking.budget_tokens >= 4096 {
-            "high"
-        } else {
-            "medium"
-        })
-        .into(),
-    )
 }
 
 /// Maps a Claude `ThinkingConfig` to an OpenAI Responses-style reasoning object.
@@ -86,10 +96,45 @@ mod tests {
     }
 
     #[test]
+    fn test_xhigh_and_max_efforts_map_to_larger_budgets() {
+        let xhigh = reasoning_effort_to_thinking(Some("xhigh"), 4096).unwrap();
+        assert_eq!(xhigh.r#type, "enabled");
+        assert_eq!(xhigh.budget_tokens, 16_384);
+
+        let max = reasoning_effort_to_thinking(Some("max"), 4096).unwrap();
+        assert_eq!(max.r#type, "enabled");
+        assert_eq!(max.budget_tokens, 32_768);
+    }
+
+    #[test]
     fn test_unknown_effort_treated_as_medium() {
-        let cfg = reasoning_effort_to_thinking(Some("xhigh"), 4096).unwrap();
+        let cfg = reasoning_effort_to_thinking(Some("custom_unknown"), 4096).unwrap();
         assert_eq!(cfg.r#type, "enabled");
         assert_eq!(cfg.budget_tokens, 4096);
+    }
+
+    #[test]
+    fn test_adaptive_thinking_maps_to_xhigh() {
+        let cfg = ThinkingConfig {
+            r#type: "adaptive".into(),
+            budget_tokens: 0,
+        };
+        assert_eq!(
+            thinking_to_reasoning_effort(&cfg),
+            Some("xhigh".to_string())
+        );
+    }
+
+    #[test]
+    fn test_large_budget_maps_to_xhigh() {
+        let cfg = ThinkingConfig {
+            r#type: "enabled".into(),
+            budget_tokens: 24_576,
+        };
+        assert_eq!(
+            thinking_to_reasoning_effort(&cfg),
+            Some("xhigh".to_string())
+        );
     }
 
     #[test]

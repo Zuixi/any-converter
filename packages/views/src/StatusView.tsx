@@ -1,5 +1,3 @@
-"use client";
-
 import { Card, CardContent, CardHeader, CardTitle } from "@any-converter/ui";
 import { StatusCard, useI18n, useStatus } from "@any-converter/core";
 

@@ -21,25 +21,6 @@ pub fn new_uuid() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
-/// Strip top-level fields starting with `_` from a JSON request body.
-/// These are internal/private fields from clients (e.g. `_stream_tokens`)
-/// that should not be forwarded to upstream providers.
-#[allow(dead_code)]
-pub fn strip_private_fields(body: &mut serde_json::Value) {
-    if let Some(obj) = body.as_object_mut() {
-        obj.retain(|key, _| !key.starts_with('_'));
-    }
-}
-
-/// Remove `x-anthropic-billing-header:` prefix lines from system text.
-#[allow(dead_code)]
-pub fn clean_system_billing_headers(text: &str) -> String {
-    text.lines()
-        .filter(|line| !line.starts_with("x-anthropic-billing-header:"))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 // ── Responses API item type constants ──────────────────────────────────
 
 pub const ITEM_TYPE_MESSAGE: &str = "message";
@@ -171,6 +152,18 @@ pub fn normalize_id_to_resp(id: &str) -> String {
     format!("resp_{body}")
 }
 
+pub fn extract_function_response_text(response: &serde_json::Value) -> String {
+    if let Some(text) = response.as_str() {
+        return text.to_string();
+    }
+    if let Some(obj) = response.as_object() {
+        if let Some(result) = obj.get("result").or(obj.get("output")) {
+            return result.to_string();
+        }
+    }
+    response.to_string()
+}
+
 #[cfg(test)]
 mod normalize_id_tests {
     use super::*;
@@ -200,61 +193,5 @@ mod normalize_id_tests {
         assert_eq!(normalize_id_to_resp("chatcmpl-abc"), "resp_abc");
         assert_eq!(normalize_id_to_resp("msg_abc"), "resp_abc");
         assert_eq!(normalize_id_to_resp("plain"), "resp_plain");
-    }
-}
-
-pub fn extract_function_response_text(response: &serde_json::Value) -> String {
-    if let Some(text) = response.as_str() {
-        return text.to_string();
-    }
-    if let Some(obj) = response.as_object() {
-        if let Some(result) = obj.get("result").or(obj.get("output")) {
-            return result.to_string();
-        }
-    }
-    response.to_string()
-}
-
-// ── Claude message merge helpers ──────────────────────────────────────
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_strip_private_fields() {
-        let mut body = serde_json::json!({
-            "model": "gpt-4.1",
-            "messages": [],
-            "_stream_tokens": true,
-            "_internal_id": "abc"
-        });
-        strip_private_fields(&mut body);
-        assert!(body.get("model").is_some());
-        assert!(body.get("messages").is_some());
-        assert!(body.get("_stream_tokens").is_none());
-        assert!(body.get("_internal_id").is_none());
-    }
-
-    #[test]
-    fn test_strip_private_fields_no_underscore() {
-        let mut body = serde_json::json!({"model": "gpt-4.1", "stream": true});
-        strip_private_fields(&mut body);
-        assert!(body.get("model").is_some());
-        assert!(body.get("stream").is_some());
-    }
-
-    #[test]
-    fn test_clean_system_billing_headers() {
-        let input = "You are helpful.\nx-anthropic-billing-header: abc\nBe concise.";
-        let result = clean_system_billing_headers(input);
-        assert_eq!(result, "You are helpful.\nBe concise.");
-    }
-
-    #[test]
-    fn test_clean_system_billing_headers_no_header() {
-        let input = "You are helpful.\nBe concise.";
-        let result = clean_system_billing_headers(input);
-        assert_eq!(result, input);
     }
 }

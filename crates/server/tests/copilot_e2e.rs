@@ -283,6 +283,7 @@ fn server_config() -> ServerConfig {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![ProviderConfig {
             name: "copilot".into(),
@@ -298,6 +299,7 @@ fn server_config() -> ServerConfig {
             auth: Default::default(),
             plugin: None,
             proxy: None,
+            privacy: None,
         }],
         model_routes: vec![ModelRouteConfig {
             pattern: "*".into(),
@@ -310,6 +312,7 @@ fn server_config() -> ServerConfig {
         routes: vec![],
         model_metadata: Default::default(),
         logging: LoggingConfig::default(),
+        privacy: Default::default(),
     }
 }
 
@@ -350,6 +353,7 @@ impl TestEnv {
                     std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
                 )),
             )),
+            resilience: Default::default(),
         });
         let app = create_router_with_state(state);
 

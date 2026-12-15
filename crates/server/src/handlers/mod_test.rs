@@ -23,6 +23,7 @@ fn sample_state() -> AppState {
                 api_key: None,
                 pass_through_headers: PassThroughHeadersConfig::default(),
                 proxy: None,
+                resilience: Default::default(),
             },
             providers: vec![ProviderConfig {
                 name: "openai".into(),
@@ -38,6 +39,7 @@ fn sample_state() -> AppState {
                 auth: Default::default(),
                 plugin: None,
                 proxy: None,
+                privacy: None,
             }],
             model_routes: vec![],
             routes: vec![RouteConfig {
@@ -46,6 +48,7 @@ fn sample_state() -> AppState {
             }],
             model_metadata: HashMap::new(),
             logging: LoggingConfig::default(),
+            privacy: Default::default(),
         }),
         client: Client::new(),
         accounts: AccountResolver::with_default_store(Client::new()),
@@ -59,6 +62,7 @@ fn sample_state() -> AppState {
             ),
         ))),
         agents: Arc::new(crate::agents::AgentRegistry::in_memory()),
+        resilience: Default::default(),
     }
 }
 
@@ -146,12 +150,14 @@ async fn test_missing_route_returns_404() {
                 api_key: None,
                 pass_through_headers: PassThroughHeadersConfig::default(),
                 proxy: None,
+                resilience: Default::default(),
             },
             providers: vec![],
             model_routes: vec![],
             routes: vec![],
             model_metadata: HashMap::new(),
             logging: LoggingConfig::default(),
+            privacy: Default::default(),
         }),
         client: Client::new(),
         accounts: AccountResolver::with_default_store(Client::new()),
@@ -165,6 +171,7 @@ async fn test_missing_route_returns_404() {
             ),
         ))),
         agents: Arc::new(crate::agents::AgentRegistry::in_memory()),
+        resilience: Default::default(),
     });
 
     let route_info = RouteInfo {

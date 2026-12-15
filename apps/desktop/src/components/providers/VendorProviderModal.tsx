@@ -1,6 +1,16 @@
 import { useMemo, useState } from "react";
+import { useI18n } from "@any-converter/core";
 
-import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@any-converter/ui";
+import {
+  Button,
+  Input,
+  SegmentedControl,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@any-converter/ui";
 
 import { AUTH_SCHEME_OPTIONS, PROVIDER_FORMATS, PROVIDER_PRESETS } from "../../lib/constants";
 import {
@@ -10,10 +20,11 @@ import {
   type ConfigFormat,
   type DiscoveryReport,
 } from "../../lib/management";
+import { Dialog } from "../layout/Dialog";
 import { ErrorBanner } from "../layout/ErrorBanner";
 import { Field } from "../layout/Field";
-import { Modal } from "./Modal";
 import { ModelPicker, type PickerModel } from "./ModelPicker";
+import { ProviderIcon } from "./ProviderIcon";
 import { useProvidersStrings } from "./strings";
 
 /** Every format's own URL box, seeded empty. */
@@ -40,31 +51,44 @@ function urlHint(format: ConfigFormat, s: ReturnType<typeof useProvidersStrings>
   }
 }
 
-/**
- * The custom provider editor as a modal: name, a protocol segmented
- * control where each protocol keeps its own base URL, the key with
- * show/hide and a get-a-key link, a probe that fills the model picker,
- * the auth scheme under Advanced, and a footer of cancel and add. Enter
- * in any field adds.
- */
-export function VendorProviderModal({
-  presetId,
-  onDone,
-  onClose,
-}: {
+export interface VendorProviderFormProps {
   presetId: string;
   /** Called after a successful create; the parent refreshes and closes. */
   onDone: () => Promise<void>;
-  onClose: () => void;
-}) {
+  onCancel: () => void;
+  /** Optional callback to mirror live state into an outer dialog header/footer. */
+  onStateChange?: (state: {
+    name: string;
+    baseUrl: string;
+    canAdd: boolean;
+    creating: boolean;
+  }) => void;
+  /** When set, wraps the fields in `<form id={formId}>` so an outer pinned footer can submit it. */
+  formId?: string;
+}
+
+/**
+ * Airy, single-column provider onboarding form. Designed to run in-place inside
+ * `AddProviderSheet` (no stacked modal-on-modal), or standalone via `VendorProviderModal`.
+ */
+export function VendorProviderForm({
+  presetId,
+  onDone,
+  onCancel,
+  onStateChange,
+  formId,
+}: VendorProviderFormProps) {
+  const { t } = useI18n();
   const s = useProvidersStrings();
   const { describeError } = useServerRequest();
   const preset = PROVIDER_PRESETS.find((entry) => entry.id === presetId) ?? PROVIDER_PRESETS[0];
-  const isCustom = preset.id === "custom";
 
   const [name, setName] = useState<string>(preset.name);
   const [format, setFormat] = useState<ConfigFormat>(preset.format);
-  const [urls, setUrls] = useState<UrlDraft>(() => ({ ...EMPTY_URLS, [preset.format]: preset.base_url }));
+  const [urls, setUrls] = useState<UrlDraft>(() => ({
+    ...EMPTY_URLS,
+    [preset.format]: preset.base_url,
+  }));
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [scheme, setScheme] = useState<AuthSchemeOption>("auto");
@@ -77,23 +101,60 @@ export function VendorProviderModal({
   const [createRoutes, setCreateRoutes] = useState(true);
 
   const baseUrl = urls[format];
-  const canAdd = name.trim().length > 0 && baseUrl.trim().length > 0 && selected.length > 0 && !creating;
+  const canAdd =
+    name.trim().length > 0 && baseUrl.trim().length > 0 && selected.length > 0 && !creating;
+
+  const notifyState = (next: {
+    name?: string;
+    baseUrl?: string;
+    selectedCount?: number;
+    creating?: boolean;
+  }) => {
+    const nextName = next.name ?? name;
+    const nextUrl = next.baseUrl ?? baseUrl;
+    const nextCount = next.selectedCount ?? selected.length;
+    const nextCreating = next.creating ?? creating;
+    onStateChange?.({
+      name: nextName,
+      baseUrl: nextUrl,
+      canAdd: nextName.trim().length > 0 && nextUrl.trim().length > 0 && nextCount > 0 && !nextCreating,
+      creating: nextCreating,
+    });
+  };
+
+  const updateName = (next: string) => {
+    setName(next);
+    notifyState({ name: next });
+  };
+
+  const updateUrl = (next: string) => {
+    setUrls((current) => ({ ...current, [format]: next }));
+    notifyState({ baseUrl: next });
+  };
+
+  const updateSelected = (next: string[]) => {
+    setSelected(next);
+    notifyState({ selectedCount: next.length });
+  };
 
   /** A typed URL follows a protocol switch when the target protocol has
    * none of its own; the seed stays behind. */
   const switchFormat = (next: ConfigFormat) => {
     if (next === format) return;
+    let nextUrl = urls[next];
     setUrls((current) => {
       const seeded = format === preset.format ? preset.base_url : "";
       if (!current[next] && current[format] && current[format] !== seeded) {
+        nextUrl = current[format];
         return { ...current, [next]: current[format], [format]: seeded };
       }
+      nextUrl = current[next];
       return current;
     });
     setFormat(next);
-    // each protocol probes its own address; the old report is not its
     setReport(undefined);
     setSelected([]);
+    notifyState({ baseUrl: nextUrl, selectedCount: 0 });
   };
 
   const discover = async () => {
@@ -107,7 +168,8 @@ export function VendorProviderModal({
       });
       setReport(next);
       if (next.status === "ok") {
-        setSelected(next.models.map((model) => model.id));
+        const ids = next.models.map((model) => model.id);
+        updateSelected(ids);
       }
     } catch (cause) {
       setError(describeError(cause));
@@ -119,6 +181,7 @@ export function VendorProviderModal({
   const create = async () => {
     if (!canAdd) return;
     setCreating(true);
+    notifyState({ creating: true });
     setError(undefined);
     try {
       const current = await management.getConfig();
@@ -138,7 +201,12 @@ export function VendorProviderModal({
         base_url: string;
         model_map: Record<string, string>;
         auth_scheme?: AuthSchemeOption;
-      } = { name: name.trim(), format, base_url: baseUrl.trim(), model_map: modelMap };
+      } = {
+        name: name.trim(),
+        format,
+        base_url: baseUrl.trim(),
+        model_map: modelMap,
+      };
       if (scheme !== "auto") {
         provider.auth_scheme = scheme;
       }
@@ -154,10 +222,10 @@ export function VendorProviderModal({
       setError(describeError(cause));
     } finally {
       setCreating(false);
+      notifyState({ creating: false });
     }
   };
 
-  /** Enter adds; ESC closes, the Modal handles it. */
   const enterAdds = (event: React.KeyboardEvent) => {
     if (event.key === "Enter" && canAdd) {
       event.preventDefault();
@@ -178,75 +246,81 @@ export function VendorProviderModal({
     return [...seen.values()];
   }, [report, selected]);
 
-  return (
-    <Modal
-      wide
-      title={
-        <span className="flex flex-wrap items-center gap-2" data-testid="vendor-modal">
-          <span className="grid h-7 w-7 place-items-center rounded bg-muted text-xs font-semibold uppercase">
-            {(isCustom ? name || s.addCustom : preset.label).slice(0, 2)}
-          </span>
-          {isCustom ? s.addCustom : preset.label}
-          {!isCustom && preset.keys_url && (
-            <a
-              className="text-sm font-normal underline"
-              href={preset.keys_url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {s.getAKey} ↗
-            </a>
-          )}
-        </span>
-      }
-      onClose={onClose}
-    >
-      <div className="grid gap-4">
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field label={s.name} help={s.nameHelp}>
-            <Input
-              value={name}
-              placeholder={s.namePlaceholder}
-              onChange={(event) => setName(event.target.value)}
-              onKeyDown={enterAdds}
-              data-testid="vendor-name"
-            />
-          </Field>
+  const formatOptions = useMemo(
+    () => PROVIDER_FORMATS.map((option) => ({ value: option.value, label: option.label })),
+    [],
+  );
 
-          {/* the protocol segmented control: each keeps its own URL below */}
-          <Field label={s.format} help={s.formatHelp}>
-            <div className="flex flex-wrap gap-1 rounded-md border bg-muted/40 p-1" data-testid="vendor-format">
-              {PROVIDER_FORMATS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  className={`rounded px-2.5 py-1.5 text-xs transition-colors ${
-                    format === option.value
-                      ? "bg-background font-medium shadow-sm"
-                      : "text-muted-foreground hover:bg-background/60"
-                  }`}
-                  onClick={() => switchFormat(option.value)}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          </Field>
-        </div>
+  return (
+    <form
+      id={formId}
+      className="grid gap-5"
+      data-testid="vendor-modal"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void create();
+      }}
+    >
+      {/* 1. Identity & credentials */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={s.name} help={s.nameHelp}>
+          <Input
+            value={name}
+            placeholder={s.namePlaceholder}
+            onChange={(event) => updateName(event.target.value)}
+            onKeyDown={enterAdds}
+            data-testid="vendor-name"
+          />
+        </Field>
+
+        <Field label={s.apiKey} help={s.apiKeyHelp}>
+          <div className="flex gap-2">
+            <Input
+              className="min-w-0 flex-1"
+              type={showKey ? "text" : "password"}
+              value={apiKey}
+              placeholder="sk-…"
+              onChange={(event) => setApiKey(event.target.value)}
+              onKeyDown={enterAdds}
+              data-testid="vendor-api-key"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              className="shrink-0"
+              onClick={() => setShowKey((shown) => !shown)}
+            >
+              {showKey ? s.hideKey : s.showKey}
+            </Button>
+          </div>
+        </Field>
+      </div>
+
+      {/* 2. Protocol & endpoint */}
+      <div className="grid gap-4 rounded-xl border bg-muted/20 p-4">
+        <Field label={s.format} help={s.formatHelp}>
+          <div data-testid="vendor-format">
+            <SegmentedControl
+              options={formatOptions}
+              value={format}
+              onChange={switchFormat}
+              ariaLabel={s.format}
+            />
+          </div>
+        </Field>
 
         <Field label={s.baseUrl} help={urlHint(format, s)}>
           <div className="flex gap-2">
             <Input
-              className="min-w-0 flex-1"
+              className="min-w-0 flex-1 bg-background font-mono text-xs"
               value={baseUrl}
               placeholder={preset.base_url || "https://"}
-              onChange={(event) =>
-                setUrls((current) => ({ ...current, [format]: event.target.value }))
-              }
+              onChange={(event) => updateUrl(event.target.value)}
               onKeyDown={enterAdds}
               data-testid="vendor-base-url"
             />
             <Button
+              type="button"
               variant="outline"
               className="shrink-0"
               disabled={probing || !baseUrl.trim()}
@@ -258,77 +332,67 @@ export function VendorProviderModal({
           </div>
         </Field>
 
-        <Field label={s.apiKey} help={s.apiKeyHelp}>
-          <div className="flex gap-2">
-            <Input
-              className="min-w-0 flex-1"
-              type={showKey ? "text" : "password"}
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-              onKeyDown={enterAdds}
-              data-testid="vendor-api-key"
-            />
-            <Button variant="outline" className="shrink-0" onClick={() => setShowKey((shown) => !shown)}>
-              {showKey ? s.hideKey : s.showKey}
-            </Button>
-          </div>
-        </Field>
-
-        {(report?.status === "ok" || pickerModels.length > 0) && (
-          <div className="grid gap-2">
-            {report?.status === "ok" && (
-              <p className="text-sm text-emerald-600 dark:text-emerald-400">
-                {s.discoveryOk} · {report.count} ({report.latency_ms} ms)
-              </p>
-            )}
-            <ModelPicker
-              models={pickerModels}
-              selected={selected}
-              onChange={setSelected}
-              labels={{
-                search: s.searchModels,
-                selectAll: s.selectAll,
-                clear: s.clearSelection,
-                empty: s.noModelsFound,
-                noMatches: s.noMatches,
-                selectedCount: s.selectedCount,
-              }}
-            />
-          </div>
+        {report?.status === "ok" && (
+          <p className="text-xs font-medium text-ok">
+            {s.discoveryOk} · {report.count} ({report.latency_ms} ms)
+          </p>
         )}
         {report && report.status !== "ok" && report.error && (
-          <p className="text-sm text-destructive">
+          <p className="text-xs font-medium text-drift">
             {s.discoveryFailed} — {report.error.message}
             {report.error.hint ? ` (${report.error.hint})` : ""}
           </p>
         )}
-        {selected.length === 0 && !probing && (
+        {selected.length === 0 && !probing && !report && (
           <p className="text-xs text-muted-foreground">{s.probeFirstHint}</p>
         )}
+      </div>
 
-        <label className="flex items-center gap-2 text-sm">
+      {/* 3. Discovered models */}
+      {(report?.status === "ok" || pickerModels.length > 0) && (
+        <div className="grid gap-2.5 rounded-xl border bg-card p-4">
+          <ModelPicker
+            models={pickerModels}
+            selected={selected}
+            onChange={updateSelected}
+            labels={{
+              search: s.searchModels,
+              selectAll: s.selectAll,
+              clear: s.clearSelection,
+              empty: s.noModelsFound,
+              noMatches: s.noMatches,
+              selectedCount: s.selectedCount,
+            }}
+          />
+        </div>
+      )}
+
+      {/* 4. Route toggle + advanced auth scheme */}
+      <div className="grid gap-3">
+        <label className="flex cursor-pointer items-center gap-2.5 text-[13px]">
           <input
             type="checkbox"
             className="h-4 w-4 accent-primary"
             checked={createRoutes}
             onChange={(event) => setCreateRoutes(event.target.checked)}
           />
-          {s.createRoutes}
+          <span>{s.createRoutes}</span>
         </label>
 
-        {/* Advanced: the auth header story, keyed with the provider's own names */}
-        <details className="rounded-md border px-3 py-2">
-          <summary className="cursor-pointer select-none text-sm text-muted-foreground">{s.advanced}</summary>
+        <details className="rounded-xl border px-4 py-2.5">
+          <summary className="cursor-pointer select-none text-xs font-medium text-muted-foreground">
+            {s.advanced}
+          </summary>
           <div className="grid gap-3 pt-3">
             <Field label={s.authScheme} help={s.authSchemeHelp}>
               <Select value={scheme} onValueChange={(next) => setScheme(next as AuthSchemeOption)}>
-                <SelectTrigger>
+                <SelectTrigger className="max-w-sm">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {AUTH_SCHEME_OPTIONS.map((option) => (
                     <SelectItem key={option.value} value={option.value}>
-                      {option.labelKey.slice(option.labelKey.lastIndexOf(".") + 1)}
+                      {t(option.labelKey)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -336,18 +400,102 @@ export function VendorProviderModal({
             </Field>
           </div>
         </details>
+      </div>
 
-        {error && <ErrorBanner message={error} />}
+      {error && <ErrorBanner message={error} />}
 
+      {!formId && (
         <div className="flex justify-end gap-2 border-t pt-4">
-          <Button variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onCancel}>
             {s.cancel}
           </Button>
-          <Button disabled={!canAdd} onClick={() => void create()} data-testid="vendor-add">
+          <Button
+            type="submit"
+            disabled={!canAdd}
+            data-testid="vendor-add"
+          >
             {creating ? s.adding : s.addProvider}
           </Button>
         </div>
-      </div>
-    </Modal>
+      )}
+    </form>
+  );
+}
+
+/** Standalone modal wrapper kept for any caller opening a vendor form directly. */
+export function VendorProviderModal({
+  presetId,
+  onDone,
+  onClose,
+}: {
+  presetId: string;
+  onDone: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const s = useProvidersStrings();
+  const preset = PROVIDER_PRESETS.find((entry) => entry.id === presetId) ?? PROVIDER_PRESETS[0];
+  const isCustom = preset.id === "custom";
+  const [formState, setFormState] = useState<{
+    name: string;
+    baseUrl: string;
+    canAdd: boolean;
+    creating: boolean;
+  }>({
+    name: preset.name,
+    baseUrl: preset.base_url,
+    canAdd: false,
+    creating: false,
+  });
+  const formId = "vendor-provider-standalone-form";
+
+  return (
+    <Dialog
+      size="lg"
+      stacked
+      title={
+        <span className="flex flex-wrap items-center gap-2.5">
+          <ProviderIcon
+            id={isCustom ? undefined : preset.id}
+            name={isCustom ? formState.name || s.addCustom : preset.label}
+            baseUrl={formState.baseUrl}
+          />
+          <span>{isCustom ? s.addCustom : preset.label}</span>
+          {!isCustom && preset.keys_url && (
+            <a
+              className="text-xs font-normal text-muted-foreground underline hover:text-foreground"
+              href={preset.keys_url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {s.getAKey} ↗
+            </a>
+          )}
+        </span>
+      }
+      onClose={onClose}
+      footer={
+        <>
+          <Button type="button" variant="ghost" onClick={onClose}>
+            {s.cancel}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            disabled={!formState.canAdd}
+            data-testid="vendor-add"
+          >
+            {formState.creating ? s.adding : s.addProvider}
+          </Button>
+        </>
+      }
+    >
+      <VendorProviderForm
+        presetId={presetId}
+        formId={formId}
+        onDone={onDone}
+        onCancel={onClose}
+        onStateChange={setFormState}
+      />
+    </Dialog>
   );
 }

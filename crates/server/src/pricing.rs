@@ -10,6 +10,10 @@ use std::collections::BTreeMap;
 use any_converter_core::ir::Usage;
 use serde::Deserialize;
 
+pub mod catalog;
+
+pub use catalog::{PriceCatalog, PricingCatalogStore, spawn_pricing_sync};
+
 /// USD per 1,000,000 tokens, as magazines quote them.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct Price {
@@ -25,6 +29,31 @@ pub struct Price {
 }
 
 impl Price {
+    /// Whether every price component is finite and non-negative.
+    pub fn is_sane(&self) -> bool {
+        [
+            self.input,
+            self.output,
+            self.cache_read,
+            self.cache_write,
+            self.cache_write_1h,
+        ]
+        .into_iter()
+        .all(|v| v.is_finite() && v >= 0.0)
+    }
+
+    /// Populate Anthropic's 1-hour cache write rate (2x input) for Claude models
+    /// when a 5-minute cache write rate is listed without an explicit 1-hour rate.
+    pub fn with_anthropic_1h_default(mut self, model_id: &str) -> Self {
+        if self.cache_write > 0.0
+            && self.cache_write_1h == 0.0
+            && model_id.to_ascii_lowercase().contains("claude")
+        {
+            self.cache_write_1h = 2.0 * self.input;
+        }
+        self
+    }
+
     fn per_million(tokens: u64, usd_per_million: f64) -> f64 {
         tokens as f64 / 1_000_000.0 * usd_per_million
     }

@@ -99,6 +99,11 @@ impl Home {
         self.root.join("logs")
     }
 
+    /// Cached models.dev price catalog refreshed in the background.
+    pub fn pricing_cache_path(&self) -> PathBuf {
+        self.root.join("models-dev-prices.json")
+    }
+
     /// Metadata describing the active managed server instance.
     pub fn instance_path(&self) -> PathBuf {
         self.root.join("instance.json")

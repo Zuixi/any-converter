@@ -39,6 +39,18 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        ok: {
+          DEFAULT: "var(--ok)",
+          soft: "var(--ok-soft)",
+        },
+        warn: {
+          DEFAULT: "var(--warn)",
+          soft: "var(--warn-soft)",
+        },
+        drift: {
+          DEFAULT: "var(--drift)",
+          soft: "var(--drift-soft)",
+        },
       },
       borderRadius: {
         lg: "var(--radius)",

@@ -220,6 +220,7 @@ mod tests {
             },
             plugin: None,
             proxy: None,
+            privacy: None,
         }
     }
 

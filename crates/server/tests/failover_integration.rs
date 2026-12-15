@@ -31,6 +31,7 @@ fn oai_provider(name: &str, base_url: &str) -> ProviderConfig {
         auth: Default::default(),
         plugin: None,
         proxy: None,
+        privacy: None,
     }
 }
 
@@ -43,6 +44,7 @@ fn make_config(providers: Vec<ProviderConfig>) -> ServerConfig {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers,
         model_routes: vec![ModelRouteConfig {
@@ -57,6 +59,7 @@ fn make_config(providers: Vec<ProviderConfig>) -> ServerConfig {
         model_metadata: Default::default(),
         pricing: Default::default(),
         logging: Default::default(),
+        privacy: Default::default(),
     }
 }
 
@@ -81,6 +84,7 @@ fn make_app(config: ServerConfig) -> axum::Router {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     create_router_with_state(state)
 }

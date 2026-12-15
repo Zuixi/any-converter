@@ -10,7 +10,7 @@ import type { DashboardStats } from "../../hooks/useDashboardOverview";
  * healthy: silence means everything is fine.
  */
 export function HealthStrip({ stats }: { stats: DashboardStats }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
 
   const items: Array<{ key: string; text: string; to?: string; tone: "warn" | "drift" }> = [];
 
@@ -18,6 +18,18 @@ export function HealthStrip({ stats }: { stats: DashboardStats }) {
     items.push({
       key: "failed",
       text: t("desktop.dashboard.health.failed"),
+      tone: "drift",
+    });
+  }
+  if ((stats.openCircuits?.length ?? 0) > 0) {
+    const names = [...new Set((stats.openCircuits ?? []).map((c) => c.provider))].join(", ");
+    items.push({
+      key: "circuits",
+      text:
+        language === "zh-CN"
+          ? `供应商熔断/冷却中：${names}`
+          : `Circuit open / cooling: ${names}`,
+      to: "/providers",
       tone: "drift",
     });
   }

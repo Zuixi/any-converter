@@ -61,6 +61,8 @@ fn record(i: usize, days_ago: i64, now: chrono::DateTime<chrono::Utc>) -> Reques
         handed_on: false,
         error: None,
         err_type: None,
+        privacy_redactions: 0,
+        rectified: false,
     }
 }
 

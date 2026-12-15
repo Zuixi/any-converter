@@ -220,6 +220,7 @@ fn code_assist_provider(
         auth: Default::default(),
         plugin: None,
         proxy: None,
+        privacy: None,
     }
 }
 
@@ -231,6 +232,7 @@ fn server_config(provider: ProviderConfig) -> ServerConfig {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![provider],
         model_routes: vec![ModelRouteConfig {
@@ -245,6 +247,7 @@ fn server_config(provider: ProviderConfig) -> ServerConfig {
         model_metadata: Default::default(),
         pricing: Default::default(),
         logging: Default::default(),
+        privacy: Default::default(),
     }
 }
 
@@ -310,6 +313,7 @@ impl TestEnv {
                     std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
                 )),
             )),
+            resilience: Default::default(),
         });
         let app = create_router_with_state(state);
 
@@ -575,6 +579,7 @@ async fn revoked_401_marks_account_and_fails_over() {
                 api_key: None,
                 pass_through_headers: PassThroughHeadersConfig::default(),
                 proxy: None,
+                resilience: Default::default(),
             },
             providers: vec![
                 code_assist_provider(
@@ -597,6 +602,7 @@ async fn revoked_401_marks_account_and_fails_over() {
             model_metadata: Default::default(),
             pricing: Default::default(),
             logging: Default::default(),
+            privacy: Default::default(),
         }),
         client,
         accounts,
@@ -614,6 +620,7 @@ async fn revoked_401_marks_account_and_fails_over() {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     let app = create_router_with_state(state);
 

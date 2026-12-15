@@ -106,6 +106,8 @@ pub struct AppState {
     pub hosts: Arc<ManagedHosts>,
     /// Agent wiring registry: per-agent gateway keys and wiring state.
     pub agents: Arc<AgentRegistry>,
+    /// Process-local resilience state (circuit breakers + Gemini shadow cache).
+    pub resilience: crate::resilience::ResilienceState,
 }
 
 #[cfg(test)]

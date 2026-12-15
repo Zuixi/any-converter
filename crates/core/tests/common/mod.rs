@@ -21,7 +21,7 @@ pub fn load_fixture_str(format_dir: &str, name: &str) -> String {
 }
 
 pub fn load_sse_blocks(format_dir: &str, name: &str) -> Vec<String> {
-    let raw = load_fixture_str(format_dir, name);
+    let raw = load_fixture_str(format_dir, name).replace("\r\n", "\n");
     raw.split("\n\n")
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())

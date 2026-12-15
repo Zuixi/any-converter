@@ -68,6 +68,21 @@ export function formatDuration(ms: number): string {
   return `${(ms / 1000).toFixed(2)} s`;
 }
 
+/** Consistent USD formatter across Dashboard, Usage, Charts, and Ledger. */
+export function formatCostUsd(usd: number | undefined): string {
+  if (usd === undefined || !Number.isFinite(usd)) {
+    return "—";
+  }
+  const abs = Math.abs(usd);
+  if (abs >= 100) {
+    return `$${usd.toFixed(0)}`;
+  }
+  if (abs >= 1) {
+    return `$${usd.toFixed(2)}`;
+  }
+  return `$${usd.toFixed(4)}`;
+}
+
 export function safeJsonParse(text: string): unknown {
   try {
     return JSON.parse(text);

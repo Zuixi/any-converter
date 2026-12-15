@@ -637,6 +637,7 @@ pub struct AdminConfigView {
     pub providers: Vec<AdminProviderView>,
     pub model_routes: Vec<AdminModelRouteView>,
     pub logging: AdminLoggingView,
+    pub privacy: crate::privacy::PrivacyConfig,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -663,6 +664,10 @@ pub struct AdminProviderView {
     pub auth_scheme_effective: String,
     pub proxy_configured: bool,
     pub plugin: bool,
+    /// Explicit per-provider override (`None` = inherit `[privacy].enabled`).
+    pub privacy: Option<bool>,
+    /// Effective privacy filter state for this provider.
+    pub privacy_effective: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -727,6 +732,8 @@ fn config_view(document: &ConfigDocument, restart_required: bool) -> AdminConfig
                     .to_owned(),
                 proxy_configured: provider.proxy.as_deref().is_some_and(non_empty),
                 plugin: provider.plugin.is_some(),
+                privacy: provider.privacy,
+                privacy_effective: config.privacy.is_active_for(provider.privacy),
             })
             .collect(),
         model_routes: config
@@ -749,6 +756,7 @@ fn config_view(document: &ConfigDocument, restart_required: bool) -> AdminConfig
             max_disk_mb: config.logging.max_disk_mb,
             request_log_enabled: config.logging.request_log.enabled,
         },
+        privacy: config.privacy.clone(),
     }
 }
 
@@ -759,6 +767,8 @@ pub struct ConfigPatch {
     pub server: Option<ServerPatch>,
     #[serde(default)]
     pub logging: Option<LoggingPatch>,
+    #[serde(default)]
+    pub privacy: Option<PrivacyPatch>,
     #[serde(default)]
     pub upsert_providers: Vec<ProviderPatch>,
     /// Providers to delete by name. Deleting one also prunes its name from
@@ -789,6 +799,13 @@ pub struct LoggingPatch {
     pub request_log_enabled: Option<bool>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrivacyPatch {
+    pub enabled: Option<bool>,
+    pub tool_results: Option<bool>,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProviderPatch {
@@ -803,6 +820,10 @@ pub struct ProviderPatch {
     /// default; extra `auth.headers` are preserved either way.
     pub auth_scheme: Option<AuthScheme>,
     pub proxy: Option<Option<String>>,
+    /// Per-provider outbound privacy redaction override (`Some(None)` clears
+    /// to inherit global default).
+    #[serde(default)]
+    pub privacy: Option<Option<bool>>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -877,6 +898,22 @@ fn apply_patch(
                 request["enabled"] = toml_edit::value(enabled);
                 request
             });
+        }
+    }
+
+    if let Some(privacy) = patch.privacy {
+        if document.get("privacy").is_none() {
+            document["privacy"] = Item::Table(Table::new());
+        }
+        let table = document
+            .get_mut("privacy")
+            .and_then(Item::as_table_mut)
+            .ok_or_else(|| ConfigStoreError::Mutation("invalid [privacy] table".to_owned()))?;
+        if let Some(enabled) = privacy.enabled {
+            table["enabled"] = toml_edit::value(enabled);
+        }
+        if let Some(tool_results) = privacy.tool_results {
+            table["tool_results"] = toml_edit::value(tool_results);
         }
     }
 
@@ -966,6 +1003,14 @@ fn upsert_provider(
             Some(proxy) => table["proxy"] = toml_edit::value(proxy),
             None => {
                 table.remove("proxy");
+            }
+        }
+    }
+    if let Some(privacy) = provider.privacy {
+        match privacy {
+            Some(enabled) => table["privacy"] = toml_edit::value(enabled),
+            None => {
+                table.remove("privacy");
             }
         }
     }
@@ -1822,6 +1867,7 @@ api_key = "sk-upstream"
                         accounts: None,
                         auth_scheme: None,
                         proxy: None,
+                        privacy: None,
                     }],
                     remove_providers: vec![],
                     upsert_model_routes: vec![ModelRoutePatch {
@@ -1832,6 +1878,7 @@ api_key = "sk-upstream"
                         members: None,
                     }],
                     remove_model_routes: vec![],
+                    privacy: None,
                 },
             )
             .unwrap();
@@ -1887,6 +1934,7 @@ auth = { headers = { X-Extra = "1" } }
                         accounts: None,
                         auth_scheme: Some(AuthScheme::Bearer),
                         proxy: None,
+                        privacy: None,
                     }],
                     ..Default::default()
                 },
@@ -1917,6 +1965,7 @@ auth = { headers = { X-Extra = "1" } }
                         accounts: None,
                         auth_scheme: Some(AuthScheme::Auto),
                         proxy: None,
+                        privacy: None,
                     }],
                     ..Default::default()
                 },
@@ -1952,10 +2001,12 @@ auth = { headers = { X-Extra = "1" } }
                         accounts: None,
                         auth_scheme: None,
                         proxy: None,
+                        privacy: None,
                     }],
                     remove_providers: vec![],
                     upsert_model_routes: vec![],
                     remove_model_routes: vec![],
+                    privacy: None,
                 },
             )
             .unwrap();
@@ -1996,6 +2047,7 @@ auth = { headers = { X-Extra = "1" } }
             accounts: None,
             auth_scheme: None,
             proxy: None,
+            privacy: None,
         }
     }
 

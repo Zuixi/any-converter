@@ -1,5 +1,3 @@
-"use client";
-
 import { FORMATS, FORMAT_LABELS, type Format } from "@any-converter/shared";
 import { Label } from "../atoms/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../atoms/select";

@@ -105,6 +105,9 @@ pub struct ServerConfig {
     pub pricing: crate::pricing::PriceTable,
     #[serde(default)]
     pub logging: LoggingConfig,
+    /// Optional outbound privacy redaction defaults (`[privacy]`).
+    #[serde(default)]
+    pub privacy: crate::privacy::PrivacyConfig,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq)]
@@ -147,6 +150,10 @@ pub struct ServerSettings {
     /// refresh and revocation clients leave through it. Provider-level `proxy` wins over this one.
     #[serde(default)]
     pub proxy: Option<String>,
+    /// Circuit breaker, streaming timeouts, and thinking signature rectifier
+    /// overrides (`[server.resilience]`). All fields have zero-config defaults.
+    #[serde(default)]
+    pub resilience: crate::resilience::ResilienceConfig,
 }
 
 /// Build a reqwest client routed through `proxy` when one is configured.
@@ -446,6 +453,7 @@ impl Default for ServerSettings {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: crate::resilience::ResilienceConfig::default(),
         }
     }
 }
@@ -541,6 +549,7 @@ mod tests {
             auth: Default::default(),
             plugin: None,
             proxy: None,
+            privacy: None,
         }
     }
 
@@ -953,12 +962,14 @@ accounts = ["gemini:a@x", "gemini:b@x"]
                 api_key: None,
                 pass_through_headers: PassThroughHeadersConfig::default(),
                 proxy: None,
+                resilience: Default::default(),
             },
             providers: vec![provider],
             model_routes: vec![],
             routes: vec![],
             model_metadata: HashMap::new(),
             logging: LoggingConfig::default(),
+            privacy: Default::default(),
         };
         let errors = config.validate();
         assert_eq!(errors.len(), 1);
@@ -1132,6 +1143,7 @@ headers = { "x-ms-client-request-id" = "test-client" }
                 api_key: None,
                 pass_through_headers: PassThroughHeadersConfig::default(),
                 proxy: None,
+                resilience: Default::default(),
             },
             providers: vec![
                 ProviderConfig {
@@ -1148,6 +1160,7 @@ headers = { "x-ms-client-request-id" = "test-client" }
                     auth: Default::default(),
                     plugin: None,
                     proxy: None,
+                    privacy: None,
                 },
                 ProviderConfig {
                     name: "openai".into(),
@@ -1163,6 +1176,7 @@ headers = { "x-ms-client-request-id" = "test-client" }
                     auth: Default::default(),
                     plugin: None,
                     proxy: None,
+                    privacy: None,
                 },
             ],
             model_routes: vec![
@@ -1195,6 +1209,7 @@ headers = { "x-ms-client-request-id" = "test-client" }
             model_metadata: HashMap::new(),
             pricing: Default::default(),
             logging: LoggingConfig::default(),
+            privacy: Default::default(),
         };
 
         let r = config.resolve_provider("claude-sonnet-4").unwrap();
@@ -1227,6 +1242,7 @@ headers = { "x-ms-client-request-id" = "test-client" }
             auth: Default::default(),
             plugin: None,
             proxy: None,
+            privacy: None,
         };
         let server = ServerSettings {
             host: "127.0.0.1".into(),
@@ -1234,6 +1250,7 @@ headers = { "x-ms-client-request-id" = "test-client" }
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         };
 
         // Both present: model_routes wins.
@@ -1255,6 +1272,7 @@ headers = { "x-ms-client-request-id" = "test-client" }
             model_metadata: HashMap::new(),
             pricing: Default::default(),
             logging: LoggingConfig::default(),
+            privacy: Default::default(),
         };
         let r = config.resolve_provider("claude-sonnet-4").unwrap();
         assert_eq!(r.provider_names(), vec!["openai"]);
@@ -1277,6 +1295,7 @@ headers = { "x-ms-client-request-id" = "test-client" }
                 api_key: None,
                 pass_through_headers: PassThroughHeadersConfig::default(),
                 proxy: None,
+                resilience: Default::default(),
             },
             providers: vec![
                 ProviderConfig {
@@ -1293,6 +1312,7 @@ headers = { "x-ms-client-request-id" = "test-client" }
                     auth: Default::default(),
                     plugin: None,
                     proxy: None,
+                    privacy: None,
                 },
                 ProviderConfig {
                     name: "backup".into(),
@@ -1308,6 +1328,7 @@ headers = { "x-ms-client-request-id" = "test-client" }
                     auth: Default::default(),
                     plugin: None,
                     proxy: None,
+                    privacy: None,
                 },
             ],
             model_routes: vec![ModelRouteConfig {
@@ -1322,6 +1343,7 @@ headers = { "x-ms-client-request-id" = "test-client" }
             model_metadata: HashMap::new(),
             pricing: Default::default(),
             logging: LoggingConfig::default(),
+            privacy: Default::default(),
         };
 
         let r = config.resolve_provider("gpt-4.1").unwrap();
@@ -1398,6 +1420,7 @@ members = [
                 api_key: None,
                 pass_through_headers: PassThroughHeadersConfig::default(),
                 proxy: None,
+                resilience: Default::default(),
             },
             providers: vec![],
             model_routes: vec![ModelRouteConfig {
@@ -1415,6 +1438,7 @@ members = [
             model_metadata: HashMap::new(),
             pricing: Default::default(),
             logging: LoggingConfig::default(),
+            privacy: Default::default(),
         };
 
         let errors = config.validate();
@@ -1432,6 +1456,7 @@ members = [
                 api_key: None,
                 pass_through_headers: PassThroughHeadersConfig::default(),
                 proxy: None,
+                resilience: Default::default(),
             },
             providers: vec![ProviderConfig {
                 name: "openai".into(),
@@ -1447,6 +1472,7 @@ members = [
                 auth: Default::default(),
                 plugin: None,
                 proxy: None,
+                privacy: None,
             }],
             model_routes: vec![
                 ModelRouteConfig {
@@ -1478,6 +1504,7 @@ members = [
             model_metadata: HashMap::new(),
             pricing: Default::default(),
             logging: LoggingConfig::default(),
+            privacy: Default::default(),
         };
 
         let models = config.available_models();

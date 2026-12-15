@@ -1,10 +1,9 @@
-"use client";
-
 import { useEffect, useMemo, useState } from "react";
 
 import type { LedgerFilter, LedgerRow } from "@any-converter/shared";
-import { formatDuration, formatTimestamp } from "@any-converter/shared";
+import { formatCostUsd, formatDuration, formatTimestamp } from "@any-converter/shared";
 import {
+  AlertBanner,
   Button,
   Card,
   CardContent,
@@ -12,6 +11,7 @@ import {
   CardTitle,
   Input,
   Label,
+  SegmentedControl,
   Select,
   SelectContent,
   SelectItem,
@@ -22,10 +22,9 @@ import { useApiClient, useI18n, useLedger } from "@any-converter/core";
 
 type Preset = "today" | "3d" | "7d" | "30d" | "all";
 
-/** `3d` has no translation key yet, so it keeps its period token as its label. */
 const PRESETS = [
   { value: "today", key: "usage.period.today" },
-  { value: "3d" },
+  { value: "3d", key: "usage.period.3d" },
   { value: "7d", key: "usage.period.7d" },
   { value: "30d", key: "usage.period.30d" },
   { value: "all", key: "usage.period.all" },
@@ -54,6 +53,18 @@ function presetRange(preset: Preset): { from: string; to: string } {
   return { from: toIsoSeconds(start), to: toIsoSeconds(now) };
 }
 
+/** Half-open UTC range covering one calendar day (`YYYY-MM-DD`). */
+function dayRange(day: string): { from: string; to: string } {
+  const startMs = Date.parse(`${day}T00:00:00Z`);
+  if (!Number.isFinite(startMs)) {
+    return presetRange("all");
+  }
+  return {
+    from: `${day}T00:00:00Z`,
+    to: toIsoSeconds(new Date(startMs + DAY_MS)),
+  };
+}
+
 function toIsoSeconds(date: Date): string {
   return date.toISOString().slice(0, 19) + "Z";
 }
@@ -73,7 +84,12 @@ function optionsFor(values: (string | undefined)[], selected: string): string[] 
   return [selected, ...options];
 }
 
-export function LedgerView() {
+export interface LedgerViewProps {
+  selectedDay?: string;
+  onClearDay?: () => void;
+}
+
+export function LedgerView({ selectedDay, onClearDay }: LedgerViewProps = {}) {
   const { t } = useI18n();
   const api = useApiClient();
 
@@ -95,12 +111,14 @@ export function LedgerView() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  // Anchor the range per period change: recomputing "now" on every render would
-  // hand useLedger a new filter key and refetch in a loop.
-  const range = useMemo(() => presetRange(preset), [preset]);
+  const range = useMemo(
+    () => (selectedDay ? dayRange(selectedDay) : presetRange(preset)),
+    [preset, selectedDay],
+  );
   const filter = useMemo<LedgerFilter>(
     () => ({
       ...range,
+      day: selectedDay,
       provider: provider === ANY ? undefined : provider,
       agent: agent === ANY ? undefined : agent,
       model: model === ANY ? undefined : model,
@@ -109,7 +127,7 @@ export function LedgerView() {
       retried: retried ? true : undefined,
       query: query === "" ? undefined : query,
     }),
-    [range, provider, agent, model, account, failed, retried, query],
+    [range, selectedDay, provider, agent, model, account, failed, retried, query],
   );
 
   const { page, loading, error, loadMore } = useLedger(filter);
@@ -128,11 +146,10 @@ export function LedgerView() {
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+      anchor.download = `ledger-${selectedDay ?? new Date().toISOString().slice(0, 10)}.csv`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      // Revoke on the next task so the click has already started the download.
       setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (err: unknown) {
       setExportError(err instanceof Error ? err.message : String(err));
@@ -141,48 +158,66 @@ export function LedgerView() {
     }
   };
 
+  const presetOptions = PRESETS.map((item) => ({
+    value: item.value,
+    label: t(item.key),
+  }));
+
   return (
-    <div className="grid min-w-0 gap-6">
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="grid gap-2">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("usage.period")}</span>
-          <div className="flex flex-wrap gap-2">
-            {PRESETS.map((item) => (
-              <Button
-                key={item.value}
-                type="button"
-                size="sm"
-                variant={preset === item.value ? "default" : "outline"}
-                aria-pressed={preset === item.value}
-                onClick={() => setPreset(item.value)}
-              >
-                {"key" in item ? t(item.key) : item.value}
-              </Button>
-            ))}
-          </div>
+    <div className="grid min-w-0 gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+            {t("usage.period")}
+          </span>
+          <SegmentedControl
+            options={presetOptions}
+            value={preset}
+            onChange={(next) => {
+              setPreset(next);
+              if (selectedDay) {
+                onClearDay?.();
+              }
+            }}
+            ariaLabel={t("usage.period")}
+          />
         </div>
 
-        <div className="grid gap-1">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => void downloadCsv()}
-            disabled={exporting}
-          >
-            {t("usage.downloadCsv")}
-          </Button>
-          {exportError !== "" && <span className="text-xs text-destructive">{exportError}</span>}
-        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => void downloadCsv()}
+          disabled={exporting}
+        >
+          {t("usage.downloadCsv")}
+        </Button>
       </div>
 
+      {selectedDay && (
+        <AlertBanner
+          tone="info"
+          action={
+            onClearDay ? (
+              <Button size="sm" variant="outline" onClick={onClearDay}>
+                {t("usage.ledger.clearDay")}
+              </Button>
+            ) : undefined
+          }
+        >
+          {t("usage.ledger.dayFilter").replace("{day}", selectedDay)}
+        </AlertBanner>
+      )}
+
+      {exportError !== "" && <AlertBanner tone="error">{exportError}</AlertBanner>}
+
       <Card>
-        <CardHeader>
+        <CardHeader className="pb-3">
           <CardTitle>{t("usage.filters")}</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="grid gap-2">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-1.5">
               <Label htmlFor="ledger-search">{t("usage.search")}</Label>
               <Input
                 id="ledger-search"
@@ -223,54 +258,56 @@ export function LedgerView() {
               options={accountOptions}
               onChange={setAccount}
             />
-            <label className="flex items-end gap-2 pb-2 text-sm">
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-primary"
-                checked={failed}
-                onChange={(event) => setFailed(event.target.checked)}
-              />
-              {t("usage.failedOnly")}
-            </label>
-            <label className="flex items-end gap-2 pb-2 text-sm">
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-primary"
-                checked={retried}
-                onChange={(event) => setRetried(event.target.checked)}
-              />
-              {t("usage.retriedOnly")}
-            </label>
+            <div className="flex flex-wrap items-end gap-4 pb-1.5">
+              <label className="flex items-center gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-primary"
+                  checked={failed}
+                  onChange={(event) => setFailed(event.target.checked)}
+                />
+                {t("usage.failedOnly")}
+              </label>
+              <label className="flex items-center gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-primary"
+                  checked={retried}
+                  onChange={(event) => setRetried(event.target.checked)}
+                />
+                {t("usage.retriedOnly")}
+              </label>
+            </div>
           </div>
         </CardContent>
       </Card>
 
       <Card>
-        <CardContent className="pt-6">
-          {loading && rows.length === 0 && <p className="text-muted-foreground">{t("usage.loading")}</p>}
-          {error !== "" && <p className="text-destructive">{error}</p>}
+        <CardContent className="pt-4">
+          {loading && rows.length === 0 && <p className="text-[13px] text-muted-foreground">{t("usage.loading")}</p>}
+          {error !== "" && <AlertBanner tone="error">{error}</AlertBanner>}
           {!loading && error === "" && rows.length === 0 && (
-            <p className="text-muted-foreground">{t("usage.empty")}</p>
+            <p className="py-4 text-center text-[13px] text-muted-foreground">{t("usage.empty")}</p>
           )}
 
           {rows.length > 0 && (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-xs">
                 <thead>
-                  <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="py-2 pr-4 font-medium">{t("usage.time")}</th>
-                    <th className="py-2 pr-4 font-medium">{t("usage.agent")}</th>
-                    <th className="py-2 pr-4 font-medium">{t("usage.provider")}</th>
-                    <th className="py-2 pr-4 font-medium">{t("usage.model")}</th>
-                    <th className="py-2 pr-4 text-right font-medium">{t("usage.inputTokens")}</th>
-                    <th className="py-2 pr-4 text-right font-medium">{t("usage.outputTokens")}</th>
-                    <th className="py-2 pr-4 text-right font-medium">{t("usage.cacheRead")}</th>
-                    <th className="py-2 pr-4 text-right font-medium">{t("usage.cacheWrite")}</th>
-                    <th className="py-2 pr-4 text-right font-medium">{t("usage.cost")}</th>
-                    <th className="py-2 pr-4 text-right font-medium">{t("usage.status")}</th>
-                    <th className="py-2 pr-4 text-right font-medium">{t("usage.attempt")}</th>
-                    <th className="py-2 pr-4 text-right font-medium">{t("usage.latency")}</th>
-                    <th className="py-2 text-right font-medium">{t("usage.ttft")}</th>
+                  <tr className="border-b text-left text-[11px] uppercase tracking-[0.04em] text-muted-foreground">
+                    <th className="py-2 pr-3 font-semibold">{t("usage.time")}</th>
+                    <th className="py-2 pr-3 font-semibold">{t("usage.agent")}</th>
+                    <th className="py-2 pr-3 font-semibold">{t("usage.provider")}</th>
+                    <th className="py-2 pr-3 font-semibold">{t("usage.model")}</th>
+                    <th className="py-2 pr-3 text-right font-semibold">{t("usage.inputTokens")}</th>
+                    <th className="py-2 pr-3 text-right font-semibold">{t("usage.outputTokens")}</th>
+                    <th className="py-2 pr-3 text-right font-semibold">{t("usage.cacheRead")}</th>
+                    <th className="py-2 pr-3 text-right font-semibold">{t("usage.cacheWrite")}</th>
+                    <th className="py-2 pr-3 text-right font-semibold">{t("usage.cost")}</th>
+                    <th className="py-2 pr-3 text-right font-semibold">{t("usage.status")}</th>
+                    <th className="py-2 pr-3 text-right font-semibold">{t("usage.attempt")}</th>
+                    <th className="py-2 pr-3 text-right font-semibold">{t("usage.latency")}</th>
+                    <th className="py-2 text-right font-semibold">{t("usage.ttft")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -283,9 +320,9 @@ export function LedgerView() {
           )}
 
           {page !== null && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-              <span className="text-sm text-muted-foreground">
-                {t("usage.total")}: <span className="tabular-nums">{formatNumber(page.total)}</span>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+              <span className="text-xs text-muted-foreground">
+                {t("usage.total")}: <span className="tabular-nums font-medium text-foreground">{formatNumber(page.total)}</span>
               </span>
               {page.next_cursor !== undefined && (
                 <Button type="button" variant="outline" size="sm" onClick={loadMore} disabled={loading}>
@@ -316,7 +353,7 @@ function FilterSelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Select value={value} onValueChange={onChange}>
         <SelectTrigger id={id}>
@@ -344,25 +381,27 @@ function LedgerTableRow({ row }: { row: LedgerRow }) {
 
   return (
     <tr className="border-b last:border-b-0">
-      <td className="whitespace-nowrap py-2 pr-4 tabular-nums">{formatTimestamp(row.timestamp)}</td>
-      <td className="py-2 pr-4">{row.agent ?? t("usage.notAvailable")}</td>
-      <td className="py-2 pr-4">{row.provider}</td>
-      <td className="py-2 pr-4">
+      <td className="whitespace-nowrap py-2 pr-3 tabular-nums text-muted-foreground">
+        {formatTimestamp(row.timestamp)}
+      </td>
+      <td className="py-2 pr-3">{row.agent ?? t("usage.notAvailable")}</td>
+      <td className="py-2 pr-3">{row.provider}</td>
+      <td className="py-2 pr-3">
         <div className="font-medium">{row.client_model}</div>
-        {servedModel !== null && <div className="text-xs text-muted-foreground">{servedModel}</div>}
+        {servedModel !== null && <div className="text-[11px] text-muted-foreground">{servedModel}</div>}
       </td>
-      <td className="py-2 pr-4 text-right tabular-nums">{formatNumber(row.input_tokens)}</td>
-      <td className="py-2 pr-4 text-right tabular-nums">{formatNumber(row.output_tokens)}</td>
-      <td className="py-2 pr-4 text-right tabular-nums">{formatNumber(row.cache_read_tokens)}</td>
-      <td className="py-2 pr-4 text-right tabular-nums">{formatNumber(row.cache_write_tokens)}</td>
-      <td className="py-2 pr-4 text-right tabular-nums">
-        {row.cost_usd === undefined ? t("usage.notAvailable") : row.cost_usd.toFixed(2)}
+      <td className="py-2 pr-3 text-right tabular-nums">{formatNumber(row.input_tokens)}</td>
+      <td className="py-2 pr-3 text-right tabular-nums">{formatNumber(row.output_tokens)}</td>
+      <td className="py-2 pr-3 text-right tabular-nums">{formatNumber(row.cache_read_tokens)}</td>
+      <td className="py-2 pr-3 text-right tabular-nums">{formatNumber(row.cache_write_tokens)}</td>
+      <td className="py-2 pr-3 text-right tabular-nums">
+        {row.cost_usd === undefined ? t("usage.notAvailable") : formatCostUsd(row.cost_usd)}
       </td>
-      <td className={`py-2 pr-4 text-right tabular-nums${row.status >= 400 ? " text-destructive" : ""}`}>
+      <td className={`py-2 pr-3 text-right tabular-nums font-medium${row.status >= 400 ? " text-drift" : ""}`}>
         {row.status}
       </td>
-      <td className="py-2 pr-4 text-right tabular-nums">{row.attempt + 1}</td>
-      <td className="py-2 pr-4 text-right tabular-nums">{formatDuration(row.latency_ms)}</td>
+      <td className="py-2 pr-3 text-right tabular-nums">{row.attempt + 1}</td>
+      <td className="py-2 pr-3 text-right tabular-nums">{formatDuration(row.latency_ms)}</td>
       <td className="py-2 text-right tabular-nums">{formatDuration(row.ttft_ms)}</td>
     </tr>
   );

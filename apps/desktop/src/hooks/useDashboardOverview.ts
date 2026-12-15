@@ -3,7 +3,12 @@ import { useApiClient, type ApiClient } from "@any-converter/core";
 import type { UsageSummary } from "@any-converter/shared";
 
 import { api } from "../lib/api";
-import { management, type AgentSummary, type CatalogView } from "../lib/management";
+import {
+  management,
+  type AgentSummary,
+  type CatalogView,
+  type CircuitSnapshot,
+} from "../lib/management";
 import type { ServerStatus } from "../types";
 import { usePolling } from "./usePolling";
 
@@ -39,6 +44,8 @@ export interface DashboardStats {
   providerCount: number | undefined;
   /** Providers whose last model discovery failed, by name. */
   providerErrors: string[] | undefined;
+  /** Providers/accounts currently in circuit-open or rate-limit cooldown. */
+  openCircuits: CircuitSnapshot[] | undefined;
   unroutedModels: number | undefined;
   routableModels: number | undefined;
   exposedModels: number | undefined;
@@ -74,6 +81,7 @@ const EMPTY_STATS: DashboardStats = {
   driftedAgents: undefined,
   providerCount: undefined,
   providerErrors: undefined,
+  openCircuits: undefined,
   unroutedModels: undefined,
   routableModels: undefined,
   exposedModels: undefined,
@@ -99,15 +107,16 @@ function isoSeconds(date: Date): string {
 async function fetchOverview(apiClient: ApiClient, rangeDays: number): Promise<DashboardStats> {
   const to = new Date();
   const from = new Date(to.getTime() - rangeDays * 24 * 60 * 60 * 1000);
-  const [status, catalog, agents, usage] = await Promise.all([
+  const [status, catalog, agents, usage, resilience] = await Promise.all([
     api.getServerStatus().catch(() => undefined),
     management.getCatalog().catch(() => undefined),
     management.listAgents().catch(() => undefined),
     apiClient
       .getUsage({ from: isoSeconds(from), to: isoSeconds(to), granularity: "day" })
       .catch(() => undefined),
+    management.getResilience().catch(() => undefined),
   ]);
-  return derive(status, catalog, agents, usage);
+  return derive(status, catalog, agents, usage, resilience?.circuits);
 }
 
 function derive(
@@ -115,6 +124,7 @@ function derive(
   catalog: CatalogView | undefined,
   agents: AgentSummary[] | undefined,
   usage: UsageSummary | undefined,
+  openCircuits: CircuitSnapshot[] | undefined,
 ): DashboardStats {
   const providerErrors = catalog?.providers
     .filter((provider) => provider.status === "error")
@@ -140,6 +150,7 @@ function derive(
     driftedAgents: countBy(agents, "drifted"),
     providerCount: catalog ? catalog.providers.length : undefined,
     providerErrors,
+    openCircuits,
     unroutedModels: exposed ? exposed.filter((model) => !model.routed).length : undefined,
     routableModels: exposed ? exposed.filter((model) => model.routed).length : undefined,
     exposedModels: exposed ? exposed.length : undefined,
@@ -150,9 +161,13 @@ function derive(
     outputTokens: totals?.output_tokens,
     cacheReadTokens: totals?.cache_read_tokens,
     reasoningTokens: totals?.reasoning_tokens,
-    hitRatePct: totals ? (totals.hit_rate === null ? null : totals.hit_rate * 100) : undefined,
-    meanLatencyMs: totals ? totals.mean_latency_ms : undefined,
-    meanTtftMs: totals ? totals.mean_ttft_ms : undefined,
+    hitRatePct: totals
+      ? totals.hit_rate == null || !Number.isFinite(totals.hit_rate)
+        ? null
+        : totals.hit_rate * 100
+      : undefined,
+    meanLatencyMs: totals ? (totals.mean_latency_ms ?? null) : undefined,
+    meanTtftMs: totals ? (totals.mean_ttft_ms ?? null) : undefined,
     series: usage?.series.map((bucket) => ({
       day: bucket.label,
       calls: bucket.totals.calls,

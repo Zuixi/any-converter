@@ -1,7 +1,6 @@
 import { useI18n } from "@any-converter/core";
-import { Button } from "@any-converter/ui";
 
-import { Modal } from "../providers/Modal";
+import { ConfirmDialog } from "../layout/Dialog";
 
 export function DeleteRouteDialog({
   pattern,
@@ -17,20 +16,20 @@ export function DeleteRouteDialog({
   const { t } = useI18n();
 
   return (
-    <Modal
+    <ConfirmDialog
       title={t("desktop.routes.deleteTitle").replace("{pattern}", pattern)}
-      onClose={busy ? () => undefined : onCancel}
-    >
-      <p className="text-sm text-muted-foreground">{t("desktop.routes.deleteBody")}</p>
-      <code className="block truncate rounded-md border bg-muted/30 px-3 py-2 font-mono text-sm">{pattern}</code>
-      <div className="flex justify-end gap-2">
-        <Button size="sm" variant="outline" disabled={busy} onClick={onCancel}>
-          {t("desktop.routes.cancel")}
-        </Button>
-        <Button size="sm" variant="destructive" disabled={busy} onClick={onConfirm}>
-          {busy ? t("desktop.routes.deleting") : t("desktop.routes.deleteConfirm")}
-        </Button>
-      </div>
-    </Modal>
+      description={t("desktop.routes.deleteBody")}
+      detail={
+        <code className="block truncate rounded-lg border bg-muted/30 px-3 py-2 font-mono text-xs">
+          {pattern}
+        </code>
+      }
+      cancelLabel={t("desktop.routes.cancel")}
+      confirmLabel={busy ? t("desktop.routes.deleting") : t("desktop.routes.deleteConfirm")}
+      destructive
+      busy={busy}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    />
   );
 }

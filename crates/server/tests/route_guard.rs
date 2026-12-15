@@ -152,6 +152,7 @@ fn make_app_with_log_dir(base_url: &str, api_key: Option<&str>, log_dir: Option<
             api_key: api_key.map(String::from),
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![ProviderConfig {
             name: "openai".into(),
@@ -168,6 +169,7 @@ fn make_app_with_log_dir(base_url: &str, api_key: Option<&str>, log_dir: Option<
             auth: Default::default(),
             plugin: None,
             proxy: None,
+            privacy: None,
         }],
         model_routes: vec![ModelRouteConfig {
             pattern: "*".into(),
@@ -184,6 +186,7 @@ fn make_app_with_log_dir(base_url: &str, api_key: Option<&str>, log_dir: Option<
             dir: log_dir.map(String::from),
             ..Default::default()
         },
+        privacy: Default::default(),
     };
     create_router_with_state(Arc::new(AppState {
         config: LiveConfig::new(config),
@@ -203,6 +206,7 @@ fn make_app_with_log_dir(base_url: &str, api_key: Option<&str>, log_dir: Option<
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     }))
 }
 
@@ -534,6 +538,18 @@ async fn admin_usage_answers_empty_shapes_for_a_fresh_log_directory() {
         send_json_with_auth(app.clone(), "/v1/admin/usage", Some("Bearer sk-secret")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json["summary"]["totals"]["calls"], 0);
+    assert_eq!(
+        json["summary"]["totals"]["hit_rate"],
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        json["summary"]["totals"]["mean_latency_ms"],
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        json["summary"]["totals"]["mean_ttft_ms"],
+        serde_json::Value::Null
+    );
     assert_eq!(json["summary"]["series"].as_array().unwrap().len(), 0);
 
     let (status, json) = send_json_with_auth(

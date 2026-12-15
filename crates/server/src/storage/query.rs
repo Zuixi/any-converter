@@ -111,7 +111,7 @@ pub struct LedgerFilter {
     pub query: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default)]
 pub struct Totals {
     pub calls: u64,
     pub errors: u64,
@@ -147,12 +147,70 @@ pub struct Totals {
     pub decode_n: u64,
 }
 
+impl Serialize for Totals {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+
+        let Self {
+            calls,
+            errors,
+            input_tokens,
+            output_tokens,
+            cache_read_tokens,
+            cache_write_tokens,
+            cache_write_1h,
+            cache_unknown_tokens,
+            reasoning_tokens,
+            latency_sum_ms,
+            latency_max_ms,
+            ttft_sum_ms,
+            ttft_calls,
+            cost_usd,
+            unpriced,
+            retried,
+            loops,
+            decode_ms,
+            decode_out,
+            decode_n,
+        } = self;
+
+        let mut state = serializer.serialize_struct("Totals", 23)?;
+        state.serialize_field("calls", calls)?;
+        state.serialize_field("errors", errors)?;
+        state.serialize_field("input_tokens", input_tokens)?;
+        state.serialize_field("output_tokens", output_tokens)?;
+        state.serialize_field("cache_read_tokens", cache_read_tokens)?;
+        state.serialize_field("cache_write_tokens", cache_write_tokens)?;
+        state.serialize_field("cache_write_1h", cache_write_1h)?;
+        state.serialize_field("cache_unknown_tokens", cache_unknown_tokens)?;
+        state.serialize_field("reasoning_tokens", reasoning_tokens)?;
+        state.serialize_field("latency_sum_ms", latency_sum_ms)?;
+        state.serialize_field("latency_max_ms", latency_max_ms)?;
+        state.serialize_field("ttft_sum_ms", ttft_sum_ms)?;
+        state.serialize_field("ttft_calls", ttft_calls)?;
+        state.serialize_field("cost_usd", cost_usd)?;
+        state.serialize_field("unpriced", unpriced)?;
+        state.serialize_field("retried", retried)?;
+        state.serialize_field("loops", loops)?;
+        state.serialize_field("decode_ms", decode_ms)?;
+        state.serialize_field("decode_out", decode_out)?;
+        state.serialize_field("decode_n", decode_n)?;
+        state.serialize_field("hit_rate", &self.hit_rate())?;
+        state.serialize_field("mean_latency_ms", &self.mean_latency_ms())?;
+        state.serialize_field("mean_ttft_ms", &self.mean_ttft_ms())?;
+        state.end()
+    }
+}
+
 impl Totals {
     /// Share of the prompt read from the cache, of the calls whose vendor counted it.
     /// `None` when nothing is left after removing the vendors that count no cache.
     pub fn hit_rate(&self) -> Option<f64> {
-        let prompt = self.input_tokens + self.cache_read_tokens + self.cache_write_tokens
-            - self.cache_unknown_tokens;
+        let prompt = (self.input_tokens + self.cache_read_tokens + self.cache_write_tokens)
+            .saturating_sub(self.cache_unknown_tokens);
         (prompt > 0).then(|| self.cache_read_tokens as f64 / prompt as f64)
     }
 
@@ -247,4 +305,42 @@ pub struct Heatmap {
     pub to: String,   // YYYY-MM-DD of today
     pub weeks: u32,   // 53
     pub days: Vec<HeatDay>,
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::Totals;
+
+    #[test]
+    fn totals_serializes_null_derived_metrics_when_empty() {
+        let value = serde_json::to_value(Totals::default()).unwrap();
+        assert!(value.get("hit_rate").is_some());
+        assert!(value["hit_rate"].is_null());
+        assert!(value.get("mean_latency_ms").is_some());
+        assert!(value["mean_latency_ms"].is_null());
+        assert!(value.get("mean_ttft_ms").is_some());
+        assert!(value["mean_ttft_ms"].is_null());
+    }
+
+    #[test]
+    fn totals_serializes_computed_derived_metrics() {
+        let totals = Totals {
+            calls: 4,
+            input_tokens: 150,
+            cache_read_tokens: 100,
+            cache_write_tokens: 50,
+            cache_unknown_tokens: 100,
+            latency_sum_ms: 1000,
+            latency_max_ms: 400,
+            ttft_sum_ms: 360,
+            ttft_calls: 3,
+            ..Totals::default()
+        };
+        let value = serde_json::to_value(totals).unwrap();
+        assert_eq!(value["hit_rate"].as_f64(), Some(0.5));
+        assert_eq!(value["mean_latency_ms"].as_u64(), Some(250));
+        assert_eq!(value["mean_ttft_ms"].as_u64(), Some(120));
+    }
 }

@@ -1,7 +1,9 @@
 //! Maintenance: pruning by age, retention, vacuuming, checkpointing, and
 //! rebuilding the rollup cache from the detail table.
 
+use any_converter_core::ir::Usage;
 use chrono::{Duration, SecondsFormat};
+use rusqlite::{TransactionBehavior, params};
 
 use super::{SqliteStorage, StorageError};
 
@@ -115,12 +117,124 @@ impl SqliteStorage {
     /// The rollup is a cache; this is the only way back to the truth.
     pub fn rebuild_rollup(&self) -> Result<u64, StorageError> {
         let mut conn = self.pool.get()?;
-        let tx = conn.transaction()?;
-        tx.execute("delete from rollup_hourly", [])?;
-        // Same column expressions as `upsert_rollup`, so a rebuilt row is
-        // indistinguishable from one the write path folded.
-        tx.execute(
-            r#"
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let written = rebuild_rollup_tx(&tx)?;
+        tx.commit()?;
+        Ok(written)
+    }
+
+    /// Backfills `cost_usd` and `price_version` for historical rows that were
+    /// recorded without a known price (`cost_usd is null`), then rebuilds
+    /// `rollup_hourly` in the same transaction when any row was updated.
+    ///
+    /// Already-priced rows (`cost_usd is not null`) are never modified, so
+    /// frozen historical costs remain untouched.
+    pub fn backfill_unpriced_costs<F>(&self, mut resolve: F) -> Result<u64, StorageError>
+    where
+        F: FnMut(&str, &str, &str, Option<&str>) -> Option<(crate::pricing::Price, String)>,
+    {
+        let mut conn = self.pool.get()?;
+        let has_unpriced: bool = conn.query_row(
+            "select exists(select 1 from request_logs where cost_usd is null)",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_unpriced {
+            return Ok(0);
+        }
+
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let rows: Vec<UnpricedRow> = {
+            let mut stmt = tx.prepare(
+                r#"
+                select
+                    id, provider, client_model, upstream_model, served_model,
+                    input_tokens, output_tokens,
+                    coalesce(cache_read_tokens, 0),
+                    coalesce(cache_write_tokens, 0),
+                    cache_write_1h
+                from request_logs
+                where cost_usd is null
+                "#,
+            )?;
+            let mapped = stmt.query_map([], |row| {
+                Ok(UnpricedRow {
+                    id: row.get(0)?,
+                    provider: row.get(1)?,
+                    client_model: row.get(2)?,
+                    upstream_model: row.get(3)?,
+                    served_model: row.get(4)?,
+                    input_tokens: row.get::<_, i64>(5)?.max(0) as u64,
+                    output_tokens: row.get::<_, i64>(6)?.max(0) as u64,
+                    cache_read_tokens: row.get::<_, i64>(7)?.max(0) as u64,
+                    cache_write_tokens: row.get::<_, i64>(8)?.max(0) as u64,
+                    cache_write_1h: row.get::<_, i64>(9)?.max(0) as u64,
+                })
+            })?;
+            let mut out = Vec::new();
+            for item in mapped {
+                out.push(item?);
+            }
+            out
+        };
+
+        let mut updated: u64 = 0;
+        {
+            let mut update_stmt = tx.prepare(
+                "update request_logs set cost_usd = ?1, price_version = ?2 where id = ?3 and cost_usd is null",
+            )?;
+            for row in rows {
+                let Some((price, version)) = resolve(
+                    &row.provider,
+                    &row.client_model,
+                    &row.upstream_model,
+                    row.served_model.as_deref(),
+                ) else {
+                    continue;
+                };
+                let usage = Usage {
+                    input_tokens: row.input_tokens,
+                    output_tokens: row.output_tokens,
+                    cache_read_tokens: (row.cache_read_tokens > 0).then_some(row.cache_read_tokens),
+                    cache_write_tokens: (row.cache_write_tokens > 0)
+                        .then_some(row.cache_write_tokens),
+                    cache_write_1h: (row.cache_write_1h > 0).then_some(row.cache_write_1h),
+                    reasoning_tokens: None,
+                };
+                let cost_usd = price.cost_split(&usage);
+                if update_stmt.execute(params![cost_usd, version, row.id])? > 0 {
+                    updated += 1;
+                }
+            }
+        }
+
+        if updated > 0 {
+            rebuild_rollup_tx(&tx)?;
+        }
+        tx.commit()?;
+        Ok(updated)
+    }
+}
+
+struct UnpricedRow {
+    id: i64,
+    provider: String,
+    client_model: String,
+    upstream_model: String,
+    served_model: Option<String>,
+    input_tokens: u64,
+    output_tokens: u64,
+    cache_read_tokens: u64,
+    cache_write_tokens: u64,
+    cache_write_1h: u64,
+}
+
+fn rebuild_rollup_tx(tx: &rusqlite::Transaction<'_>) -> Result<u64, StorageError> {
+    tx.execute("delete from rollup_hourly", [])?;
+    // Same column expressions as `upsert_rollup`, so a rebuilt row is
+    // indistinguishable from one the write path folded.
+    tx.execute(
+        r#"
             insert into rollup_hourly (
                 bucket, provider, client_model, agent,
                 calls, errors, input_tokens, output_tokens,
@@ -155,12 +269,9 @@ impl SqliteStorage {
             from request_logs
             group by 1, 2, 3, 4
             "#,
-            [],
-        )?;
-        let written = tx.changes();
-        tx.commit()?;
-        Ok(written)
-    }
+        [],
+    )?;
+    Ok(tx.changes())
 }
 
 /// How long each layer keeps history. `0` keeps that layer forever.

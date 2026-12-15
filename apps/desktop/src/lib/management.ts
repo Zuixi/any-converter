@@ -1,6 +1,13 @@
 import type { ApiClient } from "@any-converter/core";
 import { useI18n } from "@any-converter/core";
+import type { CircuitSnapshot } from "@any-converter/shared";
 import { useCallback } from "react";
+
+export type { CircuitSnapshot };
+
+export interface ResilienceStatus {
+  circuits: CircuitSnapshot[];
+}
 
 import type { ProxyErrorShape } from "./proxy-error";
 import { requestServer } from "./transport";
@@ -176,6 +183,8 @@ export interface AdminConfigView {
     auth_scheme_effective: AuthSchemeOption;
     proxy_configured: boolean;
     plugin: boolean;
+    privacy?: boolean | null;
+    privacy_effective?: boolean;
   }>;
   model_routes: Array<{
     pattern: string;
@@ -195,6 +204,10 @@ export interface AdminConfigView {
     max_disk_mb: number;
     request_log_enabled: boolean;
   };
+  privacy?: {
+    enabled: boolean;
+    tool_results: boolean;
+  };
 }
 
 export interface ConfigPatch {
@@ -203,6 +216,10 @@ export interface ConfigPatch {
     dir?: string | null;
     max_disk_mb?: number;
     request_log_enabled?: boolean;
+  };
+  privacy?: {
+    enabled?: boolean;
+    tool_results?: boolean;
   };
   upsert_providers?: Array<{
     name: string;
@@ -214,6 +231,7 @@ export interface ConfigPatch {
     accounts?: string[];
     auth_scheme?: AuthSchemeOption;
     proxy?: string | null;
+    privacy?: boolean | null;
   }>;
   remove_providers?: string[];
   upsert_model_routes?: Array<{
@@ -341,6 +359,14 @@ async function call<T>(
 export const management = {
   getConfig(): Promise<AdminConfigView> {
     return call("/v1/admin/config");
+  },
+
+  getResilience(): Promise<ResilienceStatus> {
+    return call("/v1/admin/resilience");
+  },
+
+  resetResilience(target?: string): Promise<{ reset: number; circuits: CircuitSnapshot[] }> {
+    return call("/v1/admin/resilience/reset", "POST", JSON.stringify(target ? { target } : {}));
   },
 
   patchConfig(ifMatch: string, patch: ConfigPatch): Promise<AdminConfigView> {

@@ -79,6 +79,10 @@ pub struct ProviderConfig {
     /// to the server-level proxy.
     #[serde(default)]
     pub proxy: Option<String>,
+    /// Per-provider outbound privacy redaction override. `None` inherits
+    /// `[privacy].enabled` (false by default).
+    #[serde(default)]
+    pub privacy: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]

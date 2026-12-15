@@ -5,7 +5,8 @@ import { Button, Input } from "@any-converter/ui";
 import { management, useServerRequest, type AccountEntry } from "../../lib/management";
 import { ErrorBanner } from "../layout/ErrorBanner";
 import { Field } from "../layout/Field";
-import { Modal } from "./Modal";
+import { Dialog } from "../layout/Dialog";
+import { ProviderIcon } from "./ProviderIcon";
 import { useProvidersStrings } from "./strings";
 
 /**
@@ -34,13 +35,14 @@ export function UnboundSection({
         <h2 className="text-sm font-semibold">{s.unboundTitle}</h2>
         <span className="text-xs text-muted-foreground">{s.unboundBody}</span>
       </div>
-      <ul className="grid gap-2">
+      <ul className="divide-y overflow-hidden rounded-xl border bg-card">
         {unbound.map((account) => (
           <li
             key={account.id}
-            className="flex flex-wrap items-center gap-3 rounded-md border border-dashed px-3 py-2 text-sm"
+            className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm"
           >
-            <code className="min-w-0 flex-1 truncate" title={account.id}>
+            <ProviderIcon id={account.provider} name={account.provider} size="sm" />
+            <code className="min-w-0 flex-1 truncate text-xs" title={account.id}>
               {account.id}
             </code>
             <Button size="sm" variant="outline" onClick={() => setOpenId(account.id)}>
@@ -116,15 +118,34 @@ function AttachDialog({
   };
 
   return (
-    <Modal title={`${s.attach.replace(/…$/, "")} · ${account.id}`} onClose={onClose}>
+    <Dialog
+      title={
+        <span className="flex items-center gap-2.5">
+          <ProviderIcon id={account.provider} name={account.provider} size="sm" />
+          <span>{s.attach.replace(/…$/, "")}</span>
+        </span>
+      }
+      subtitle={account.id}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {s.cancel}
+          </Button>
+          <Button disabled={!name || busy} onClick={() => void attach()}>
+            {s.addProvider}
+          </Button>
+        </>
+      }
+    >
       <div className="grid gap-4">
         <Field label={s.attachName} help={s.attachHint}>
           <Input value={name} onChange={(event) => setName(event.target.value)} />
         </Field>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {models.length} {s.modelsAvailable}
         </p>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex cursor-pointer items-center gap-2.5 text-[13px]">
           <input
             type="checkbox"
             className="h-4 w-4 accent-primary"
@@ -134,15 +155,7 @@ function AttachDialog({
           {s.createRoutes}
         </label>
         {error && <ErrorBanner message={error} />}
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
-            {s.cancel}
-          </Button>
-          <Button disabled={!name || busy} onClick={() => void attach()}>
-            {s.addProvider}
-          </Button>
-        </div>
       </div>
-    </Modal>
+    </Dialog>
   );
 }

@@ -44,6 +44,7 @@ fn state(config: ServerConfig) -> Arc<AppState> {
             )),
         )),
         agents: Arc::new(any_converter_server::agents::AgentRegistry::in_memory()),
+        resilience: Default::default(),
     })
 }
 
@@ -154,6 +155,7 @@ async fn admin_config_uses_management_auth_etag_and_typed_patches() {
             accounts: None,
             auth_scheme: None,
             proxy: None,
+            privacy: None,
         }],
         ..Default::default()
     };
@@ -257,6 +259,7 @@ async fn secret_and_rotation_endpoints_use_separate_authorities() {
             accounts: None,
             auth_scheme: None,
             proxy: None,
+            privacy: None,
         }],
         ..Default::default()
     };

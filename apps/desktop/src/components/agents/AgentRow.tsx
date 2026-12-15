@@ -1,5 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Badge, Button } from "@any-converter/ui";
+import {
+  Badge,
+  Button,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@any-converter/ui";
 import { useI18n, type TranslationKey } from "@any-converter/core";
 
 import { agentMeta, formatTimestamp, shortKeyId, STATUS_TONE } from "../../lib/agents";
@@ -83,6 +91,9 @@ function LaunchCommand({ command }: { command: string }) {
     </details>
   );
 }
+
+/** Sentinel value for Radix Select "default/auto" options (empty string is disallowed). */
+const SELECT_DEFAULT = "__default__";
 
 export function AgentRow({
   agent,
@@ -279,68 +290,79 @@ export function AgentRow({
           {installed && (
             <div className="grid gap-3 rounded-md border p-3">
               {models.length > 0 && (
-                <label className="flex min-w-0 items-center gap-2 text-sm">
+                <div className="flex min-w-0 flex-wrap items-center gap-2 text-[13px]">
                   <span className="flex-none text-muted-foreground">{t("agents.detail.modelFor")}</span>
-                  <select
-                    className="min-w-0 max-w-80 flex-1 rounded-md border border-input bg-background px-2 py-1.5 text-sm"
-                    value={selected}
-                    disabled={busy}
-                    onChange={(event) => setSelected(event.target.value)}
-                  >
-                    {models.map((id) => (
-                      <option key={id} value={id}>
-                        {id}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  <Select value={selected} disabled={busy} onValueChange={setSelected}>
+                    <SelectTrigger className="min-w-0 max-w-80 flex-1">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {models.map((id) => (
+                        <SelectItem key={id} value={id}>
+                          {id}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               )}
 
               {agent.efforts.length > 0 && (
-                <label className="flex min-w-0 items-center gap-2 text-sm">
+                <div className="flex min-w-0 flex-wrap items-center gap-2 text-[13px]">
                   <span className="flex-none text-muted-foreground">{t("agents.detail.effort")}</span>
-                  <select
-                    className="min-w-0 max-w-80 flex-1 rounded-md border border-input bg-background px-2 py-1.5 text-sm"
-                    value={effort}
+                  <Select
+                    value={effort || SELECT_DEFAULT}
                     disabled={busy}
-                    onChange={(event) => setEffort(event.target.value)}
+                    onValueChange={(next) => setEffort(next === SELECT_DEFAULT ? "" : next)}
                   >
-                    <option value="">{t("agents.detail.effortDefault")}</option>
-                    {agent.efforts.map((level) => (
-                      <option key={level} value={level}>
-                        {level}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <SelectTrigger className="min-w-0 max-w-80 flex-1">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={SELECT_DEFAULT}>{t("agents.detail.effortDefault")}</SelectItem>
+                      {agent.efforts.map((level) => (
+                        <SelectItem key={level} value={level}>
+                          {level}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               )}
 
               {agent.roles.length > 0 && (
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  <p className="text-sm text-muted-foreground sm:col-span-2 lg:col-span-3">
+                  <p className="text-xs font-medium text-muted-foreground sm:col-span-2 lg:col-span-3">
                     {t("agents.detail.roles")}
                   </p>
                   {agent.roles.map((role) => (
-                    <label key={role} className="grid gap-1 text-sm">
-                      <span className="text-muted-foreground">
+                    <div key={role} className="grid gap-1 text-[13px]">
+                      <span className="text-xs text-muted-foreground">
                         {ROLE_LABEL_KEY[role] ? t(ROLE_LABEL_KEY[role]) : role}
                       </span>
-                      <select
-                        className="min-w-0 rounded-md border border-input bg-background px-2 py-1.5 text-sm"
-                        value={roles[role] ?? ""}
+                      <Select
+                        value={roles[role] || SELECT_DEFAULT}
                         disabled={busy}
-                        onChange={(event) =>
-                          setRoles((current) => ({ ...current, [role]: event.target.value }))
+                        onValueChange={(next) =>
+                          setRoles((current) => ({
+                            ...current,
+                            [role]: next === SELECT_DEFAULT ? "" : next,
+                          }))
                         }
                       >
-                        <option value="">{t("agents.detail.roleDefault")}</option>
-                        {models.map((id) => (
-                          <option key={id} value={id}>
-                            {id}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        <SelectTrigger className="min-w-0">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={SELECT_DEFAULT}>{t("agents.detail.roleDefault")}</SelectItem>
+                          {models.map((id) => (
+                            <SelectItem key={id} value={id}>
+                              {id}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   ))}
                 </div>
               )}

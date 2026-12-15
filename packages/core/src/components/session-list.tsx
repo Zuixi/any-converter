@@ -1,22 +1,46 @@
-"use client";
+import { useEffect, useMemo, useState } from "react";
 
-import { useEffect, useState } from "react";
+import type { SessionSummary } from "@any-converter/shared";
+import { formatCostUsd, formatTimestamp } from "@any-converter/shared";
+import { AlertBanner, Badge, Button, Input, SegmentedControl, cn } from "@any-converter/ui";
 
-import type { SessionSummary, TranscriptPart, TranscriptTurn } from "@any-converter/shared";
-import { formatTimestamp } from "@any-converter/shared";
-import { Badge, Button, Input, Label, cn } from "@any-converter/ui";
+import { useSessions } from "../hooks/use-sessions";
+import { useI18n } from "../i18n";
+import { SessionDrawer } from "./session/SessionDrawer";
 
-import { useSessions, useTranscript } from "../hooks/use-sessions";
-import { useI18n, type TranslationKey } from "../i18n";
+const ALL_AGENTS = "__all__";
 
-const CLAMP_CHARS = 700;
-const CLAMP_LINES = 9;
+/** Compact relative time (`2m`, `3h`, `4d`), falling back to formatted date. */
+function formatRelativeTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return iso;
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return `${diffSec}s`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return `${diffDay}d`;
+  return new Date(ts).toLocaleDateString();
+}
 
+function sessionKey(session: SessionSummary): string {
+  return `${session.client_id}\u0000${session.session_id}`;
+}
+
+/**
+ * Layer 1: Full-width compact Session Index Table.
+ * Clicking any row slides open the dsh-style Trajectory Drawer without
+ * losing the table's scroll position or active filters.
+ */
 export function SessionList() {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [agentFilter, setAgentFilter] = useState(ALL_AGENTS);
+  const [errorsOnly, setErrorsOnly] = useState(false);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const { sessions, total, loading, error, loadMore } = useSessions(debounced);
 
   useEffect(() => {
@@ -24,219 +48,199 @@ export function SessionList() {
     return () => clearTimeout(handle);
   }, [query]);
 
-  const open = sessions.find((session) => sessionKey(session) === selected) ?? null;
+  // Distinct agent ids present in the loaded sessions for quick filtering.
+  const agentOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const session of sessions) {
+      counts.set(session.client_id, (counts.get(session.client_id) ?? 0) + 1);
+    }
+    const entries = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    return [
+      { value: ALL_AGENTS, label: t("logs.filter.allAgents"), count: sessions.length },
+      ...entries.slice(0, 6).map(([id, count]) => ({ value: id, label: id, count })),
+    ];
+  }, [sessions, t]);
+
+  // Reset agent filter if the selected agent disappears after a new search.
+  useEffect(() => {
+    if (agentFilter !== ALL_AGENTS && !sessions.some((s) => s.client_id === agentFilter)) {
+      setAgentFilter(ALL_AGENTS);
+    }
+  }, [agentFilter, sessions]);
+
+  const filtered = useMemo(
+    () =>
+      sessions.filter((session) => {
+        if (agentFilter !== ALL_AGENTS && session.client_id !== agentFilter) return false;
+        if (errorsOnly && session.errors === 0) return false;
+        return true;
+      }),
+    [sessions, agentFilter, errorsOnly],
+  );
+
+  const selectedSession =
+    selectedKey === null
+      ? null
+      : (sessions.find((session) => sessionKey(session) === selectedKey) ?? null);
 
   return (
-    <div className="grid min-w-0 gap-4">
-      <div className="grid gap-2">
-        <Label htmlFor="session-search">{t("logs.search")}</Label>
-        <Input
-          id="session-search"
-          placeholder={t("logs.searchPlaceholder")}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </div>
+    <>
+      <div className="grid min-w-0 gap-4">
+        {/* Compact Filter Bar */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {agentOptions.length > 2 && (
+            <SegmentedControl
+              options={agentOptions}
+              value={agentFilter}
+              onChange={setAgentFilter}
+              ariaLabel={t("logs.table.agent")}
+            />
+          )}
 
-      {loading && sessions.length === 0 && <p className="text-muted-foreground">{t("logs.loading")}</p>}
-      {error && <p className="text-destructive">{error}</p>}
+          <Button
+            size="sm"
+            variant={errorsOnly ? "destructive" : "outline"}
+            aria-pressed={errorsOnly}
+            onClick={() => setErrorsOnly((v) => !v)}
+          >
+            {t("logs.filter.errorsOnly")}
+          </Button>
 
-      <div className="min-w-0 overflow-hidden rounded-md border">
-        <div className="border-b bg-muted px-3 py-2 text-sm font-medium">
-          {t("logs.sessions")} · {total}
+          <span className="grow" />
+
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {filtered.length === total ? `${total}` : `${filtered.length} / ${total}`}{" "}
+            {t("logs.sessions")}
+          </span>
+
+          <Input
+            id="session-search"
+            aria-label={t("logs.search")}
+            className="w-64 max-w-full"
+            placeholder={t("logs.searchPlaceholder")}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
         </div>
-        {sessions.map((session) => {
-          const key = sessionKey(session);
-          const isOpen = open !== null && sessionKey(open) === key;
-          return (
-            <div key={key} className={cn("border-b", isOpen && "bg-accent/40")}>
-              <button
-                type="button"
-                className="grid w-full gap-1 px-3 py-3 text-left text-sm hover:bg-accent"
-                aria-expanded={isOpen}
-                onClick={() => setSelected(isOpen ? null : key)}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <span className="min-w-0 font-medium leading-5 [overflow-wrap:anywhere]">
-                    {session.title || t("logs.noPrompt")}
-                  </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{formatTimestamp(session.last)}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                  <span>{session.client_id}</span>
-                  <span>·</span>
-                  <span className="[overflow-wrap:anywhere]">{session.model}</span>
-                  <span>·</span>
-                  <span>
-                    {session.requests} {t("logs.requests").toLowerCase()}
-                  </span>
-                  <span>·</span>
-                  <span>
-                    {session.input_tokens.toLocaleString()} / {session.output_tokens.toLocaleString()}
-                  </span>
-                  {session.errors > 0 && <Badge variant="destructive">{session.errors}</Badge>}
-                </div>
-              </button>
-              {isOpen && <Transcript clientId={session.client_id} sessionId={session.session_id} />}
+
+        {loading && sessions.length === 0 && (
+          <div className="rounded-xl border bg-card px-4 py-6 text-[13px] text-muted-foreground">
+            {t("logs.loading")}
+          </div>
+        )}
+        {error && <AlertBanner tone="error">{error}</AlertBanner>}
+
+        {/* Full-Width Compact Session Index Table */}
+        <div className="min-w-0 overflow-hidden rounded-xl border bg-card">
+          {filtered.length === 0 && !loading && !error ? (
+            <div className="px-4 py-10 text-center text-[13px] text-muted-foreground">
+              {sessions.length === 0 ? t("logs.noLogs") : t("logs.noMatches")}
             </div>
-          );
-        })}
-        {sessions.length === 0 && !loading && !error && (
-          <div className="p-4 text-center text-sm text-muted-foreground">{t("logs.noLogs")}</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-[13px]">
+                <thead>
+                  <tr className="border-b bg-muted/40 text-left text-[11px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
+                    <th className="w-[132px] px-3.5 py-2">{t("logs.table.agent")}</th>
+                    <th className="min-w-[220px] px-3 py-2">{t("logs.table.session")}</th>
+                    <th className="w-[180px] px-3 py-2">{t("logs.table.model")}</th>
+                    <th className="w-[64px] px-3 py-2 text-right">{t("logs.table.turns")}</th>
+                    <th className="w-[136px] px-3 py-2 text-right">{t("logs.table.tokens")}</th>
+                    <th className="w-[78px] px-3 py-2 text-right">{t("logs.table.cost")}</th>
+                    <th className="w-[74px] px-3 py-2 text-right">{t("logs.table.status")}</th>
+                    <th className="w-[88px] px-3.5 py-2 text-right">{t("logs.table.lastActive")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((session) => {
+                    const key = sessionKey(session);
+                    const isSelected = selectedKey === key;
+                    const totalTokens = session.input_tokens + session.output_tokens;
+                    return (
+                      <tr
+                        key={key}
+                        tabIndex={0}
+                        onClick={() => setSelectedKey(key)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            setSelectedKey(key);
+                          }
+                        }}
+                        className={cn(
+                          "cursor-pointer border-b border-border/70 transition-colors last:border-b-0 hover:bg-accent/55 focus-visible:bg-accent/55 focus-visible:outline-none",
+                          isSelected && "bg-primary/10",
+                        )}
+                      >
+                        <td className="px-3.5 py-2.5 align-middle">
+                          <Badge variant="secondary" className="max-w-[116px] truncate">
+                            {session.client_id}
+                          </Badge>
+                        </td>
+                        <td className="max-w-[380px] px-3 py-2.5 align-middle">
+                          <div className="truncate font-medium text-foreground" title={session.title || t("logs.noPrompt")}>
+                            {session.title || t("logs.noPrompt")}
+                          </div>
+                          {session.session_id && (
+                            <div className="truncate font-mono text-[11px] text-muted-foreground">
+                              {session.session_id}
+                            </div>
+                          )}
+                        </td>
+                        <td className="max-w-[180px] px-3 py-2.5 align-middle">
+                          <span className="block truncate font-mono text-xs text-muted-foreground" title={session.model}>
+                            {session.model}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-right align-middle tabular-nums">
+                          {session.requests}
+                        </td>
+                        <td className="px-3 py-2.5 text-right align-middle tabular-nums">
+                          <div className="text-xs font-medium">{totalTokens.toLocaleString()}</div>
+                          {session.cache_read_tokens > 0 && (
+                            <div className="text-[10.5px] text-muted-foreground">
+                              {t("logs.cacheShort")} {session.cache_read_tokens.toLocaleString()}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-right align-middle text-xs tabular-nums text-muted-foreground">
+                          {session.cost_usd > 0 ? formatCostUsd(session.cost_usd) : "—"}
+                        </td>
+                        <td className="px-3 py-2.5 text-right align-middle">
+                          {session.errors > 0 ? (
+                            <Badge variant="drift">{session.errors}</Badge>
+                          ) : (
+                            <span
+                              className="inline-block h-2 w-2 rounded-full bg-ok"
+                              title={t("logs.inspector.statusOk")}
+                            />
+                          )}
+                        </td>
+                        <td
+                          className="whitespace-nowrap px-3.5 py-2.5 text-right align-middle text-xs tabular-nums text-muted-foreground"
+                          title={formatTimestamp(session.last)}
+                        >
+                          {formatRelativeTime(session.last)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {sessions.length < total && (
+          <Button variant="outline" size="sm" className="w-fit" onClick={() => void loadMore()}>
+            {t("logs.showMore")}
+          </Button>
         )}
       </div>
 
-      {sessions.length < total && (
-        <Button variant="outline" size="sm" className="w-fit" onClick={() => void loadMore()}>
-          {t("logs.showMore")}
-        </Button>
+      {selectedSession && (
+        <SessionDrawer session={selectedSession} onClose={() => setSelectedKey(null)} />
       )}
-    </div>
+    </>
   );
-}
-
-// NUL separates the two ids so no pair of values can collide.
-function sessionKey(session: SessionSummary): string {
-  return `${session.client_id}\u0000${session.session_id}`;
-}
-
-function Transcript({ clientId, sessionId }: { clientId: string; sessionId: string }) {
-  const { t } = useI18n();
-  const { transcript, loading, error } = useTranscript(clientId, sessionId);
-
-  if (loading) {
-    return <p className="px-3 pb-3 text-sm text-muted-foreground">{t("logs.reading")}</p>;
-  }
-  if (error) {
-    return <p className="px-3 pb-3 text-sm text-destructive">{error}</p>;
-  }
-  if (!transcript || transcript.turns.length === 0) {
-    return <p className="px-3 pb-3 text-sm text-muted-foreground">{t("logs.nothingSaid")}</p>;
-  }
-
-  return (
-    <div className="grid min-w-0 gap-3 px-3 pb-3">
-      {transcript.turns.map((turn) => (
-        <TurnView key={turn.request_id} turn={turn} />
-      ))}
-      {transcript.cut && <p className="text-xs text-muted-foreground">{t("logs.cut")}</p>}
-    </div>
-  );
-}
-
-/** One logged request: the facts of the exchange, then the parts it carried. */
-function TurnView({ turn }: { turn: TranscriptTurn }) {
-  const { t } = useI18n();
-  const failed = turn.status >= 400;
-
-  return (
-    <div className={cn("min-w-0 overflow-hidden rounded-md border", failed && "border-destructive/50")}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
-        <span>{formatTimestamp(turn.timestamp)}</span>
-        <span className="font-medium text-foreground [overflow-wrap:anywhere]">{turn.model}</span>
-        {turn.provider && <span className="[overflow-wrap:anywhere]">{turn.provider}</span>}
-        <span title={`${t("logs.inputTokens")} / ${t("logs.outputTokens")}`}>
-          {turn.input_tokens.toLocaleString()} / {turn.output_tokens.toLocaleString()} {t("logs.tokensShort")}
-        </span>
-        {turn.cache_read_tokens > 0 && (
-          <span>
-            {t("logs.cacheShort")} {turn.cache_read_tokens.toLocaleString()}
-          </span>
-        )}
-        {turn.ttft_ms > 0 && (
-          <span>
-            {t("logs.ttft")} {turn.ttft_ms.toLocaleString()} ms
-          </span>
-        )}
-        {turn.flow_ms > 0 && <span>{turn.flow_ms.toLocaleString()} ms</span>}
-        {typeof turn.cost_usd === "number" && <span>${turn.cost_usd.toFixed(4)}</span>}
-        {failed && (
-          <Badge variant="destructive">
-            {t("logs.error")} {turn.status}
-          </Badge>
-        )}
-      </div>
-      <div className="grid gap-2 p-3">
-        {turn.parts.map((part, index) => (
-          <PartView key={`${turn.request_id}-${index}`} part={part} />
-        ))}
-        {turn.error && <p className="text-xs text-destructive [overflow-wrap:anywhere]">{turn.error}</p>}
-      </div>
-    </div>
-  );
-}
-
-function PartView({ part }: { part: TranscriptPart }) {
-  const { t } = useI18n();
-  const folded = part.kind === "thinking" || part.role === "system";
-  const long = part.text.length > CLAMP_CHARS || part.text.split("\n").length > CLAMP_LINES;
-  const [open, setOpen] = useState(!long);
-  const failed = part.kind === "tool_result" && part.is_error;
-
-  const head = (
-    <div className="flex flex-wrap items-center gap-2 text-xs">
-      <Badge variant={part.role === "user" ? "default" : failed ? "destructive" : "outline"}>{label(part, t)}</Badge>
-      {part.name && <code className="[overflow-wrap:anywhere]">{part.name}</code>}
-      {part.media_type && <span className="text-muted-foreground">{part.media_type}</span>}
-      {part.id && <span className="text-muted-foreground/70">#{part.id}</span>}
-    </div>
-  );
-  const body = (
-    <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">
-      {part.text}
-      {part.cut ? `\n… ${part.cut}` : ""}
-    </pre>
-  );
-
-  if (folded) {
-    return (
-      <details className="rounded-md border bg-muted/40 p-3">
-        <summary className="cursor-pointer">{head}</summary>
-        {body}
-      </details>
-    );
-  }
-
-  return (
-    <div
-      className={cn(
-        "rounded-md border p-3",
-        part.role === "user" ? "bg-muted/30" : "bg-background",
-        failed && "border-destructive/50 bg-destructive/5",
-      )}
-    >
-      {head}
-      {open && body}
-      {long && (
-        <Button variant="ghost" size="sm" className="mt-1 h-6 px-2 text-xs" onClick={() => setOpen((value) => !value)}>
-          {open ? t("logs.collapse") : t("logs.expand")}
-        </Button>
-      )}
-    </div>
-  );
-}
-
-function label(part: TranscriptPart, t: (key: TranslationKey) => string): string {
-  if (part.kind === "thinking") {
-    return t("logs.thinking");
-  }
-  if (part.kind === "image") {
-    return t("logs.image");
-  }
-  if (part.kind === "tool_use") {
-    return t("logs.toolCall");
-  }
-  if (part.kind === "tool_result") {
-    return part.is_error ? t("logs.toolError") : t("logs.toolResult");
-  }
-  if (part.role === "system") {
-    return t("logs.systemPrompt");
-  }
-  if (part.role === "assistant") {
-    return "Assistant";
-  }
-  if (part.role === "user") {
-    return "You";
-  }
-  return part.role;
 }

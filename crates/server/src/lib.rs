@@ -19,9 +19,11 @@ pub mod observability;
 pub mod period;
 pub mod plugins;
 pub mod pricing;
+pub mod privacy;
 pub mod provider_pool;
 pub mod proxy;
 pub mod request_log;
+pub mod resilience;
 pub(crate) mod route_strategy;
 pub mod router;
 pub mod secrets;
@@ -41,7 +43,6 @@ use crate::config::ServerConfig;
 use crate::control_plane::{ControlPlane, PreparedServer};
 use crate::home::Home;
 use crate::lockfile::{DEFAULT_ACQUIRE_TIMEOUT, InstanceLock, InstanceLockGuard};
-use crate::router::create_router;
 use crate::secrets::ApiKeyStore;
 
 pub use storage::LedgerRow;
@@ -98,6 +99,14 @@ pub async fn run_with_shutdown_and_ready(
     run_config_with_ready(config, shutdown, Some(ready)).await
 }
 
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 async fn run_config_with_ready(
     config: ServerConfig,
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
@@ -106,9 +115,18 @@ async fn run_config_with_ready(
     let addr = format!("{}:{}", config.server.host, config.server.port);
     info!("starting any-converter server on {addr}");
 
-    let app = create_router(config);
+    let (state, sqlite) = crate::router::build_app_state_with_sqlite(config);
+    let pricing_client = state.client.clone();
+    let pricing_config = state.config.clone();
+    let app = crate::router::create_router_with_state(state);
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     let bound = listener.local_addr()?;
+    let _pricing_sync = AbortOnDrop(crate::pricing::spawn_pricing_sync(
+        Home::discover().ok().map(|h| h.pricing_cache_path()),
+        pricing_client,
+        pricing_config,
+        sqlite,
+    ));
     if let Some(ready) = ready.take() {
         let _ = ready.send(bound);
     }
@@ -157,7 +175,15 @@ pub async fn run_prepared_with_shutdown_and_ready(
         .clone();
     let web_auth = std::sync::Arc::clone(&prepared.web_auth);
     let control_plane = std::sync::Arc::clone(&prepared.control_plane);
-    let app = crate::router::create_router_from_prepared(prepared);
+    let pricing_cache = Some(prepared.control_plane.home().pricing_cache_path());
+    let (state, sqlite) = crate::router::build_app_state_with_sqlite(prepared.config);
+    let pricing_client = state.client.clone();
+    let pricing_config = state.config.clone();
+    let app = crate::router::create_router_with_control_plane_and_web_auth(
+        state,
+        std::sync::Arc::clone(&control_plane),
+        std::sync::Arc::clone(&web_auth),
+    );
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     let bound = listener.local_addr()?;
     // Metadata before readiness: if the write fails the process exits with
@@ -166,6 +192,12 @@ pub async fn run_prepared_with_shutdown_and_ready(
     if let Some(ownership) = &ownership {
         ownership.write_metadata(config_revision, bound)?;
     }
+    let _pricing_sync = AbortOnDrop(crate::pricing::spawn_pricing_sync(
+        pricing_cache,
+        pricing_client,
+        pricing_config,
+        sqlite,
+    ));
     control_plane.mark_ready(bound);
     // A persistent key never appears in logs: the operator unlocks with
     // `any-converter daemon status` or the `web-key` file. An ephemeral

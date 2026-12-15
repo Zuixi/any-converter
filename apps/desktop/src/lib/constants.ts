@@ -68,19 +68,12 @@ export const navGroups: ReadonlyArray<{
     items: [{ path: "/dashboard", label: "nav.dashboard", Icon: DashboardIcon }],
   },
   {
-    labelKey: "nav.group.connections",
-    fallback: "Connections",
+    labelKey: "nav.group.configure",
+    fallback: "Configure",
     items: [
-      { path: "/agents", label: "nav.agents", Icon: AgentsIcon },
       { path: "/providers", label: "nav.providers", Icon: ProvidersIcon },
-    ],
-  },
-  {
-    labelKey: "nav.group.gateway",
-    fallback: "Gateway",
-    items: [
       { path: "/routes", label: "nav.routes", Icon: RoutesIcon },
-      { path: "/playground", label: "nav.playground", Icon: PlaygroundIcon },
+      { path: "/agents", label: "nav.agents", Icon: AgentsIcon },
     ],
   },
   {
@@ -90,6 +83,11 @@ export const navGroups: ReadonlyArray<{
       { path: "/logs", label: "nav.logs", Icon: LogsIcon },
       { path: "/usage", label: "nav.usage", Icon: UsageIcon },
     ],
+  },
+  {
+    labelKey: "nav.group.tools",
+    fallback: "Tools",
+    items: [{ path: "/playground", label: "nav.playground", Icon: PlaygroundIcon }],
   },
 ];
 
@@ -111,7 +109,18 @@ export const PROVIDER_PRESETS = [
   { id: "deepseek", kind: "vendor", label: "DeepSeek", name: "deepseek", format: "openai_chat", base_url: "https://api.deepseek.com", keys_url: "https://platform.deepseek.com/api_keys" },
   { id: "moonshot", kind: "vendor", label: "Moonshot Kimi", name: "moonshot", format: "openai_chat", base_url: "https://api.moonshot.cn", keys_url: "https://platform.moonshot.cn/console/api-keys" },
   { id: "minimax", kind: "vendor", label: "MiniMax", name: "minimax", format: "openai_chat", base_url: "https://api.minimaxi.com", keys_url: "https://platform.minimaxi.com/" },
+  { id: "zhipu", kind: "vendor", label: "Zhipu GLM", name: "zhipu", format: "openai_chat", base_url: "https://open.bigmodel.cn/api/paas/v4", keys_url: "https://open.bigmodel.cn/usercenter/apikeys" },
+  { id: "dashscope", kind: "vendor", label: "Qwen DashScope", name: "dashscope", format: "openai_chat", base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1", keys_url: "https://dashscope.console.aliyun.com/apiKey" },
+  { id: "volcengine", kind: "vendor", label: "Volcengine Ark", name: "volcengine", format: "openai_chat", base_url: "https://ark.cn-beijing.volces.com/api/v3", keys_url: "https://console.volcengine.com/ark" },
+  { id: "siliconflow", kind: "vendor", label: "SiliconFlow", name: "siliconflow", format: "openai_chat", base_url: "https://api.siliconflow.cn", keys_url: "https://cloud.siliconflow.cn/account/ak" },
+  { id: "stepfun", kind: "vendor", label: "StepFun", name: "stepfun", format: "openai_chat", base_url: "https://api.stepfun.com", keys_url: "https://platform.stepfun.com/interface-key" },
   { id: "xai", kind: "vendor", label: "xAI Grok", name: "xai", format: "openai_chat", base_url: "https://api.x.ai", keys_url: "https://console.x.ai" },
+  { id: "mistral", kind: "vendor", label: "Mistral", name: "mistral", format: "openai_chat", base_url: "https://api.mistral.ai", keys_url: "https://console.mistral.ai/api-keys" },
+  { id: "groq", kind: "vendor", label: "Groq", name: "groq", format: "openai_chat", base_url: "https://api.groq.com/openai", keys_url: "https://console.groq.com/keys" },
+  { id: "together", kind: "vendor", label: "Together AI", name: "together", format: "openai_chat", base_url: "https://api.together.xyz", keys_url: "https://api.together.xyz/settings/api-keys" },
+  { id: "fireworks", kind: "vendor", label: "Fireworks AI", name: "fireworks", format: "openai_chat", base_url: "https://api.fireworks.ai/inference", keys_url: "https://fireworks.ai/account/api-keys" },
+  { id: "ollama", kind: "vendor", label: "Ollama (Local)", name: "ollama", format: "openai_chat", base_url: "http://127.0.0.1:11434", keys_url: "" },
+  { id: "lmstudio", kind: "vendor", label: "LM Studio (Local)", name: "lmstudio", format: "openai_chat", base_url: "http://127.0.0.1:1234", keys_url: "" },
   { id: "openrouter", kind: "relay", label: "OpenRouter", name: "openrouter", format: "openai_chat", base_url: "https://openrouter.ai/api", keys_url: "https://openrouter.ai/keys" },
 ] as const;
 
@@ -123,7 +132,18 @@ export const PRESET_ALIASES: Record<string, string[]> = {
   deepseek: ["深度求索"],
   moonshot: ["kimi", "月之暗面"],
   minimax: ["稀宇", "海螺"],
+  zhipu: ["glm", "智谱", "bigmodel"],
+  dashscope: ["qwen", "通义", "千问", "阿里云", "alibaba"],
+  volcengine: ["doubao", "豆包", "火山", "方舟", "ark"],
+  siliconflow: ["硅基流动", "硅基"],
+  stepfun: ["阶跃星辰", "阶跃"],
   xai: ["grok", "马斯克"],
+  mistral: ["codestral", "mistralai"],
+  groq: ["lpu"],
+  together: ["togetherai"],
+  fireworks: ["fireworksai"],
+  ollama: ["local", "本地"],
+  lmstudio: ["local", "本地", "lm-studio"],
   openrouter: ["relay", "中转"],
 };
 
@@ -132,21 +152,21 @@ export type SubscriptionPreset = {
   /** The `provider` value `POST /v1/accounts/signin` takes. */
   id: string;
   label: string;
-  /** Shown under the tile / in the flow; the sign-in's own way of working. */
-  note: string;
+  /** Localized note shown under the tile / in the flow. */
+  noteKey: TranslationKey;
 };
 
 /**
  * Built-in subscription sign-ins ("log in, no key"): the `provider` picker
- * the accounts page had, now tiles in the add sheet.
+ * the accounts page had, now tiles in the add dialog.
  */
 export const SUBSCRIPTION_PRESETS: SubscriptionPreset[] = [
-  { id: "gemini", label: "Gemini", note: "Browser sign-in with a Google account." },
-  { id: "antigravity", label: "Antigravity", note: "Google may suspend an account it sees used outside Antigravity." },
-  { id: "codex", label: "Codex", note: "Signs in as Codex CLI; can write back to its auth.json." },
-  { id: "chatgpt-api", label: "ChatGPT", note: "Ends by pasting the address the browser landed on." },
-  { id: "copilot", label: "Copilot", note: "Shows a device code to confirm on GitHub." },
-  { id: "claude", label: "Claude", note: "Needs the `claude` command line installed." },
+  { id: "gemini", label: "Gemini", noteKey: "providers.sub.gemini" },
+  { id: "antigravity", label: "Antigravity", noteKey: "providers.sub.antigravity" },
+  { id: "codex", label: "Codex", noteKey: "providers.sub.codex" },
+  { id: "chatgpt-api", label: "ChatGPT", noteKey: "providers.sub.chatgpt-api" },
+  { id: "copilot", label: "Copilot", noteKey: "providers.sub.copilot" },
+  { id: "claude", label: "Claude", noteKey: "providers.sub.claude" },
 ];
 
 /** One plugin the add sheet offers to install and sign in to. */

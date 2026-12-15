@@ -193,6 +193,7 @@ dependencies = [
  "atomicwrites",
  "axum",
  "chrono",
+ "flate2",
  "fs4",
  "futures-util",
  "http-body-util",

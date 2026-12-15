@@ -84,6 +84,7 @@ fn plugin_provider(name: &str, account: &str) -> ProviderConfig {
         auth: Default::default(),
         plugin: Some(gateway_spec()),
         proxy: None,
+        privacy: None,
     }
 }
 
@@ -103,6 +104,7 @@ fn http_provider(name: &str, base_url: &str) -> ProviderConfig {
         auth: Default::default(),
         plugin: None,
         proxy: None,
+        privacy: None,
     }
 }
 
@@ -129,6 +131,7 @@ impl Harness {
                 api_key: None,
                 pass_through_headers: PassThroughHeadersConfig::default(),
                 proxy: None,
+                resilience: Default::default(),
             },
             providers,
             model_routes: vec![ModelRouteConfig {
@@ -142,6 +145,7 @@ impl Harness {
             routes: vec![],
             model_metadata: HashMap::new(),
             logging: Default::default(),
+            privacy: Default::default(),
         };
         let state = Arc::new(AppState {
             config: LiveConfig::new(config),
@@ -157,6 +161,7 @@ impl Harness {
             ),
             agents: Arc::new(any_converter_server::agents::AgentRegistry::in_memory()),
             hosts: Arc::clone(&hosts),
+            resilience: Default::default(),
         });
         let app = create_router_with_state(state);
         Self {

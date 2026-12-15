@@ -128,6 +128,8 @@ fn test_request_record(request_id: &str) -> RequestLogRecord {
         },
         trace: None,
         truncated: false,
+        privacy_redactions: 0,
+        rectified: false,
     }
 }
 

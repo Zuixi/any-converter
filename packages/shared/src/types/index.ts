@@ -42,6 +42,8 @@ export interface RequestLogRecord {
   usage: UsageRecord;
   trace?: RequestTraceSummary;
   truncated: boolean;
+  privacy_redactions?: number;
+  rectified?: boolean;
 }
 
 /** One conversation the client named: `client_id` plus its `session_id`. */
@@ -95,7 +97,19 @@ export interface TranscriptTurn {
   cache_read_tokens: number;
   cost_usd?: number;
   error?: string;
+  privacy_redactions?: number;
+  rectified?: boolean;
   parts: TranscriptPart[];
+}
+
+export interface CircuitSnapshot {
+  id: string;
+  provider: string;
+  account?: string;
+  state: "closed" | "cooldown" | "open" | "half_open";
+  consecutive_failures: number;
+  remaining_secs: number;
+  reason?: string;
 }
 
 /** A session's conversation with replayed history removed. */

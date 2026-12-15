@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { errorMessage, useI18n } from "@any-converter/core";
-import { Badge, Button } from "@any-converter/ui";
+import { errorMessage, useI18n, type TranslationKey } from "@any-converter/core";
+import { formatCostUsd } from "@any-converter/shared";
+import { Badge, Button, PageHeader, SegmentedControl, type BadgeProps } from "@any-converter/ui";
 
 import { AgentUsageList, StatsTiles, TrendChart } from "../components/dashboard/StatsTiles";
 import { HealthStrip } from "../components/dashboard/HealthStrip";
@@ -11,21 +12,23 @@ import { api } from "../lib/api";
 import { isDesktopApp } from "../lib/platform";
 import type { ServerStatus } from "../types";
 
-const statusBadgeVariant: Record<ServerStatus["state"], "default" | "secondary" | "destructive" | "outline"> = {
-  running: "default",
-  starting: "secondary",
-  stopped: "outline",
-  stopping: "outline",
-  failed: "destructive",
-  attached: "secondary",
+const STATUS_BADGE_VARIANT: Record<ServerStatus["state"], NonNullable<BadgeProps["variant"]>> = {
+  running: "ok",
+  attached: "ok",
+  starting: "warn",
+  stopping: "warn",
+  stopped: "secondary",
+  failed: "drift",
 };
 
-function formatCost(usd: number | undefined): string {
-  if (usd === undefined) {
-    return "—";
-  }
-  return usd >= 1 ? `$${usd.toFixed(2)}` : `$${usd.toFixed(4)}`;
-}
+const STATUS_LABEL_KEY: Record<ServerStatus["state"], TranslationKey> = {
+  running: "desktop.status.running",
+  attached: "desktop.status.attached",
+  starting: "desktop.status.starting",
+  stopping: "desktop.status.stopping",
+  stopped: "desktop.status.stopped",
+  failed: "desktop.status.failed",
+};
 
 /** "823 ms" / "1.4 s"; null means the window had no timed calls. */
 function formatLatency(ms: number | null | undefined): string {
@@ -36,9 +39,8 @@ function formatLatency(ms: number | null | undefined): string {
 }
 
 /**
- * The control tower, in the app's page language: one quiet intro
- * sentence, chips for what needs attention, a single KPI card over the
- * selected range, and list cards for the rest.
+ * The control tower: unified header, health chips, onboarding checklist,
+ * KPI strip over the selected range, and list cards for server & catalog.
  */
 export function DashboardPage() {
   const { t } = useI18n();
@@ -46,16 +48,20 @@ export function DashboardPage() {
   const rangeDays = RANGE_PRESETS.find((preset) => preset.key === rangeKey)?.days ?? 7;
   const overview = useDashboardOverview(rangeDays);
   const [actionError, setActionError] = useState<string>();
+  const [busyAction, setBusyAction] = useState(false);
   const status = overview.status;
   const canManageLifecycle = isDesktopApp() && status?.state !== "attached";
 
   const run = async (action: () => Promise<ServerStatus>) => {
+    setBusyAction(true);
     try {
       await action();
       setActionError(undefined);
       overview.refresh();
     } catch (cause) {
       setActionError(errorMessage(cause));
+    } finally {
+      setBusyAction(false);
     }
   };
 
@@ -65,31 +71,39 @@ export function DashboardPage() {
     !isDesktopApp() ? t("desktop.dashboard.externalHintBrowser") : undefined,
   ].filter(Boolean);
 
+  const rangeOptions = RANGE_PRESETS.map((preset) => ({
+    value: preset.key,
+    label: t(`desktop.dashboard.range.${preset.key}`),
+  }));
+
+  const isRunning = status?.state === "running";
+  const isTransitioning = status?.state === "starting" || status?.state === "stopping";
+  const isStopped = status?.state === "stopped";
+
   return (
-    <section className="grid gap-5">
-      <p className="page-intro">
-        <b>{t("desktop.dashboard.intro.lead")}</b> {t("desktop.dashboard.intro.rest")}
-      </p>
+    <section className="page-container">
+      <PageHeader
+        title={t("nav.dashboard")}
+        description={
+          <>
+            <b className="font-semibold text-foreground">{t("desktop.dashboard.intro.lead")}</b>{" "}
+            {t("desktop.dashboard.intro.rest")}
+          </>
+        }
+      />
       {actionError && <ErrorBanner message={actionError} />}
       <HealthStrip stats={overview} />
       <OnboardingChecklist stats={overview} />
 
       <div className="usage-head">
-        <div className="range-group">
-          {RANGE_PRESETS.map((preset) => (
-            <button
-              key={preset.key}
-              type="button"
-              className={`range-opt${preset.key === rangeKey ? " on" : ""}`}
-              aria-pressed={preset.key === rangeKey}
-              onClick={() => setRangeKey(preset.key)}
-            >
-              {t(`desktop.dashboard.range.${preset.key}`)}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          options={rangeOptions}
+          value={rangeKey}
+          onChange={setRangeKey}
+          ariaLabel={t("usage.period")}
+        />
         <span className="usage-cost">
-          ≈<b>{formatCost(overview.costUsd)}</b> {t("desktop.dashboard.costSuffix")}
+          ≈<b>{formatCostUsd(overview.costUsd)}</b> {t("desktop.dashboard.costSuffix")}
         </span>
       </div>
       <StatsTiles stats={overview} />
@@ -101,10 +115,10 @@ export function DashboardPage() {
           <div className="lc-head">
             {t("desktop.dashboard.server")}
             <Badge
-              variant={status ? statusBadgeVariant[status.state] : "secondary"}
-              className="ml-auto capitalize"
+              variant={status ? STATUS_BADGE_VARIANT[status.state] : "secondary"}
+              className="ml-auto"
             >
-              {status?.state ?? "loading"}
+              {status ? t(STATUS_LABEL_KEY[status.state]) : t("common.loading")}
             </Badge>
           </div>
           <div className="lc-row">
@@ -118,9 +132,7 @@ export function DashboardPage() {
                 </span>
               )}
               {status?.last_error && (
-                <span className="lc-sub" style={{ color: "var(--drift)" }}>
-                  {status.last_error}
-                </span>
+                <span className="lc-sub text-drift">{status.last_error}</span>
               )}
               {serverHints.map((hint) => (
                 <span key={hint} className="lc-sub">
@@ -128,16 +140,30 @@ export function DashboardPage() {
                 </span>
               ))}
             </div>
-            <div className="ml-auto flex flex-wrap justify-end gap-2">
+            <div className="ml-auto flex flex-wrap justify-end gap-1.5">
               {canManageLifecycle && (
                 <>
-                  <Button size="sm" onClick={() => void run(api.startServer)}>
+                  <Button
+                    size="sm"
+                    disabled={busyAction || isRunning || isTransitioning}
+                    onClick={() => void run(api.startServer)}
+                  >
                     {t("desktop.dashboard.start")}
                   </Button>
-                  <Button size="sm" variant="secondary" onClick={() => void run(api.stopServer)}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busyAction || isStopped || isTransitioning}
+                    onClick={() => void run(api.stopServer)}
+                  >
                     {t("desktop.dashboard.stop")}
                   </Button>
-                  <Button size="sm" variant="secondary" onClick={() => void run(api.restartServer)}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busyAction || isStopped || isTransitioning}
+                    onClick={() => void run(api.restartServer)}
+                  >
                     {t("desktop.dashboard.restart")}
                   </Button>
                 </>
@@ -167,11 +193,7 @@ export function DashboardPage() {
               <span>{t("desktop.dashboard.routableCount")}</span>
             </div>
             <div className="kpi">
-              <b
-                style={
-                  (overview.unroutedModels ?? 0) > 0 ? { color: "var(--warn)" } : undefined
-                }
-              >
+              <b className={(overview.unroutedModels ?? 0) > 0 ? "text-warn" : undefined}>
                 {overview.unroutedModels ?? 0}
               </b>
               <span>{t("desktop.dashboard.unroutedCount")}</span>

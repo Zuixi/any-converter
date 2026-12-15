@@ -88,7 +88,15 @@ pub struct Turn {
     pub cost_usd: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub privacy_redactions: u32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rectified: bool,
     pub parts: Vec<Part>,
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
 }
 
 /// One thing said.
@@ -172,6 +180,8 @@ pub fn fold_transcript(records: &[RequestLogRecord]) -> Transcript {
             cache_read_tokens: record.usage.cache_read_tokens.unwrap_or(0),
             cost_usd: record.cost_usd,
             error: record.error.clone(),
+            privacy_redactions: record.privacy_redactions,
+            rectified: record.rectified,
             parts: Vec::new(),
         };
         let mut parts = Vec::new();
@@ -975,6 +985,8 @@ mod tests {
                 response: TraceBodySummary::default(),
             }),
             truncated: false,
+            privacy_redactions: 0,
+            rectified: false,
         };
         record.response_body = ResponseBodyKind::Json {
             text: format!(

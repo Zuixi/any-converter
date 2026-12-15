@@ -1,9 +1,7 @@
-"use client";
-
 import { useState } from "react";
 
 import { type Format, FORMAT_LABELS, prettyJson } from "@any-converter/shared";
-import { Button, FormatSelector, JsonEditor, Label } from "@any-converter/ui";
+import { Button, FormatSelector, JsonEditor, Label, SegmentedControl } from "@any-converter/ui";
 
 import { useI18n } from "../i18n";
 import { useConvert } from "../hooks/use-convert";
@@ -108,31 +106,32 @@ export function ConversionPlayground() {
   };
 
   return (
-    <div className="grid gap-6">
-      <div className="flex flex-wrap items-end gap-4">
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-end gap-3">
         <FormatSelector label={t("playground.from")} value={from} onChange={changeFrom} exclude={[to]} />
-        <Button variant="outline" onClick={swap}>
+        <Button size="sm" variant="outline" onClick={swap}>
           ⇄ {t("playground.swap")}
         </Button>
         <FormatSelector label={t("playground.to")} value={to} onChange={setTo} exclude={[from]} />
-        <div className="grid gap-2">
+        <div className="grid gap-1.5">
           <Label>{t("playground.mode")}</Label>
-          <div className="flex gap-2">
-            <Button variant={mode === "request" ? "default" : "outline"} onClick={() => changeMode("request")}>
-              {t("playground.request")}
-            </Button>
-            <Button variant={mode === "response" ? "default" : "outline"} onClick={() => changeMode("response")}>
-              {t("playground.response")}
-            </Button>
-          </div>
+          <SegmentedControl
+            options={[
+              { value: "request" as const, label: t("playground.request") },
+              { value: "response" as const, label: t("playground.response") },
+            ]}
+            value={mode}
+            onChange={changeMode}
+            ariaLabel={t("playground.mode")}
+          />
         </div>
-        <Button variant="secondary" onClick={() => setInput(examplePayload(mode, from))}>
+        <Button size="sm" variant="secondary" onClick={() => setInput(examplePayload(mode, from))}>
           {t("playground.loadExample")}
         </Button>
-        <Button variant="outline" onClick={beautifyInput}>
+        <Button size="sm" variant="outline" onClick={beautifyInput}>
           {t("playground.beautify")}
         </Button>
-        <Button onClick={handleConvert} disabled={loading}>
+        <Button size="sm" onClick={handleConvert} disabled={loading}>
           {loading ? t("playground.converting") : `${t("playground.convertTo")} ${FORMAT_LABELS[to]}`}
         </Button>
       </div>

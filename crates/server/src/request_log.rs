@@ -92,6 +92,11 @@ pub struct RequestLogContext {
     /// What kind of call this was, when the body says so (see
     /// [`usage::extract_kind`]).
     pub kind: Option<String>,
+    /// Number of outbound privacy filter hits redacted before forwarding.
+    pub privacy_redactions: u32,
+    /// True when the thinking signature rectifier stripped invalid signatures
+    /// and retried the request cleanly.
+    pub rectified: bool,
 }
 
 /// A captured response body, either JSON for non-streaming or SSE lines for streaming.
@@ -195,6 +200,20 @@ pub struct RequestLogRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trace: Option<RequestTraceSummary>,
     pub truncated: bool,
+    /// Outbound privacy filter redactions applied before forwarding upstream.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub privacy_redactions: u32,
+    /// Whether the thinking signature rectifier repaired and retried this call.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rectified: bool,
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 /// Async request/response logger that writes JSON Lines to a file via a background task.
@@ -393,6 +412,8 @@ pub fn log_non_streaming(
         usage,
         trace,
         truncated,
+        privacy_redactions: ctx.privacy_redactions,
+        rectified: ctx.rectified,
     };
     logger.log(record);
 }
@@ -512,6 +533,8 @@ pub fn log_streaming(
         usage,
         trace,
         truncated,
+        privacy_redactions: ctx.privacy_redactions,
+        rectified: ctx.rectified,
     };
     logger.log(record);
 }
@@ -579,6 +602,8 @@ mod tests {
             },
             trace: None,
             truncated: false,
+            privacy_redactions: 0,
+            rectified: false,
         };
         let json = serde_json::to_string(&record).unwrap();
         assert!(json.contains("\"request_id\":\"req-1\""));
@@ -622,6 +647,8 @@ mod tests {
             subagent: None,
             parent_agent: None,
             kind: None,
+            privacy_redactions: 0,
+            rectified: false,
         }
     }
 

@@ -36,6 +36,7 @@ fn oai_provider(name: &str, base_url: &str) -> ProviderConfig {
         auth: Default::default(),
         plugin: None,
         proxy: None,
+        privacy: None,
     }
 }
 
@@ -47,6 +48,7 @@ fn test_config(base_url: &str, log_path: PathBuf) -> ServerConfig {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![oai_provider("openai", base_url)],
         model_routes: vec![ModelRouteConfig {
@@ -70,6 +72,7 @@ fn test_config(base_url: &str, log_path: PathBuf) -> ServerConfig {
             },
             ..Default::default()
         },
+        privacy: Default::default(),
     }
 }
 
@@ -151,6 +154,7 @@ async fn request_log_non_streaming_captures_body_usage_latency() {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     let app = create_router_with_state(state);
 
@@ -267,6 +271,7 @@ async fn request_log_streaming_captures_ttfb_and_sse_lines() {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     let app = create_router_with_state(state);
 

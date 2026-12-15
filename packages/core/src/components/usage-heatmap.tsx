@@ -1,25 +1,24 @@
-"use client";
-
 import type { Heatmap } from "@any-converter/shared";
 import { Card, CardContent, CardHeader, CardTitle } from "@any-converter/ui";
 import { useI18n } from "../i18n";
 
 interface UsageHeatmapProps {
   data: Heatmap;
-  onSelectDay: (date: string) => void;
+  onSelectDay?: (date: string) => void;
+  selectedDay?: string;
 }
 
 const CELL = 14;
 const GAP = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Empty, then three levels of traffic; the thresholds are relative to the busiest day. */
-const LEVEL_COLORS = ["#eef2f6", "#bfdbfe", "#60a5fa", "#1d4ed8"] as const;
+/** Empty, then three levels of traffic; driven by CSS tokens for light & dark themes. */
+const LEVEL_COLORS = ["var(--heat-0)", "var(--heat-1)", "var(--heat-2)", "var(--heat-3)"] as const;
 
 type Level = 0 | 1 | 2 | 3;
 
 /** A 53 × 7 UTC calendar, a Monday on top, shaded by each day's token traffic. */
-export function UsageHeatmap({ data, onSelectDay }: UsageHeatmapProps) {
+export function UsageHeatmap({ data, onSelectDay, selectedDay }: UsageHeatmapProps) {
   const { t } = useI18n();
   const byDate = new Map(data.days.map((day) => [day.date, day]));
   const busiest = data.days.reduce((peak, day) => Math.max(peak, day.tokens), 0);
@@ -41,6 +40,8 @@ export function UsageHeatmap({ data, onSelectDay }: UsageHeatmapProps) {
             {Array.from({ length: weeks * 7 }, (_, index) => {
               const date = new Date(firstDay + index * DAY_MS).toISOString().slice(0, 10);
               const day = byDate.get(date);
+              const interactive = day !== undefined && onSelectDay !== undefined;
+              const isSelected = selectedDay === date;
               return (
                 <rect
                   key={date}
@@ -50,8 +51,10 @@ export function UsageHeatmap({ data, onSelectDay }: UsageHeatmapProps) {
                   height={CELL}
                   rx={2}
                   fill={LEVEL_COLORS[levelFor(day?.tokens ?? 0, busiest)]}
-                  className={day === undefined ? undefined : "cursor-pointer"}
-                  onClick={day === undefined ? undefined : () => onSelectDay(date)}
+                  stroke={isSelected ? "hsl(var(--foreground))" : undefined}
+                  strokeWidth={isSelected ? 1.5 : undefined}
+                  className={interactive ? "cursor-pointer transition-opacity hover:opacity-80" : undefined}
+                  onClick={interactive ? () => onSelectDay(date) : undefined}
                 >
                   {day !== undefined && (
                     <title>{`${day.date} · ${formatNumber(day.calls)} · ${formatNumber(day.tokens)}`}</title>

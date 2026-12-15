@@ -52,6 +52,7 @@ fn provider(name: &str, accounts: Vec<String>) -> ProviderConfig {
         endpoints: Default::default(),
         auth: Default::default(),
         proxy: None,
+        privacy: None,
     }
 }
 
@@ -66,12 +67,14 @@ fn app(dir: &std::path::Path, accounts: Vec<String>) -> axum::Router {
                 api_key: None,
                 pass_through_headers: PassThroughHeadersConfig::default(),
                 proxy: None,
+                resilience: Default::default(),
             },
             providers: vec![provider("gemini", accounts)],
             model_routes: vec![],
             routes: vec![],
             model_metadata: Default::default(),
             logging: Default::default(),
+            privacy: Default::default(),
         }),
         client: Client::new(),
         accounts: Arc::new(AccountResolver::new(store, Client::new())),
@@ -87,6 +90,7 @@ fn app(dir: &std::path::Path, accounts: Vec<String>) -> axum::Router {
         agents: Arc::new(any_converter_server::agents::AgentRegistry::in_memory()),
         usage_logger: None,
         request_logger: None,
+        resilience: Default::default(),
     });
     managed_router(state, dir)
 }
@@ -103,12 +107,14 @@ fn config_with(
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers,
         model_routes,
         routes: vec![],
         model_metadata: Default::default(),
         logging: Default::default(),
+        privacy: Default::default(),
     }
 }
 
@@ -139,6 +145,7 @@ fn app_with_config(
         agents: Arc::new(any_converter_server::agents::AgentRegistry::in_memory()),
         usage_logger: None,
         request_logger: None,
+        resilience: Default::default(),
     });
     managed_router(state, dir)
 }
@@ -785,12 +792,14 @@ fn app_with_plugins(dir: &std::path::Path) -> axum::Router {
                 api_key: None,
                 pass_through_headers: PassThroughHeadersConfig::default(),
                 proxy: None,
+                resilience: Default::default(),
             },
             providers: vec![],
             model_routes: vec![],
             routes: vec![],
             model_metadata: Default::default(),
             logging: Default::default(),
+            privacy: Default::default(),
         }),
         client: Client::new(),
         accounts: Arc::new(AccountResolver::new(store, Client::new())),
@@ -804,6 +813,7 @@ fn app_with_plugins(dir: &std::path::Path) -> axum::Router {
         hosts,
         usage_logger: None,
         request_logger: None,
+        resilience: Default::default(),
     });
     managed_router(state, dir)
 }

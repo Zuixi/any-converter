@@ -261,6 +261,7 @@ pub async fn handle_admin_status(State(state): State<Arc<AppState>>) -> Response
         "pid": std::process::id(),
         "address": display_address(&state.config.get().server.host, state.config.get().server.port),
         "uptime_seconds": uptime_seconds,
+        "circuits": state.resilience.circuits.snapshots(false),
     }))
     .into_response()
 }
