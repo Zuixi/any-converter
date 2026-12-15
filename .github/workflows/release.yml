@@ -89,6 +89,9 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Fetch bundled Node for the desktop crate
+        run: node scripts/fetch-node.mjs
+
       - name: Build desktop installers
         run: pnpm --filter @any-converter/desktop tauri build
 
