@@ -39,6 +39,11 @@
     --warn-soft: #fbf0df;
     --drift: #ce2c31;
     --drift-soft: #feebec;
+    /* Activity heatmap levels (aligned with primary indigo). */
+    --heat-0: #eceef3;
+    --heat-1: #c7d2fe;
+    --heat-2: #818cf8;
+    --heat-3: #4f46e5;
     /* Edge for pill-style controls that sit "raised" on a track. */
     --seg-edge:
       0 1px 2px rgba(0, 0, 0, 0.14),
@@ -72,6 +77,10 @@
     --warn-soft: #3f3220;
     --drift: #ff9592;
     --drift-soft: #3b1219;
+    --heat-0: hsl(240 10% 21%);
+    --heat-1: hsl(234 40% 34%);
+    --heat-2: hsl(234 62% 52%);
+    --heat-3: hsl(230 93% 76%);
     --seg-edge:
       0 1px 2px rgba(0, 0, 0, 0.45),
       0 0 0 1px rgba(255, 255, 255, 0.07);
@@ -223,23 +232,15 @@
   }
 
   .status-dot.ok {
-    background: hsl(142 71% 40%);
+    background: var(--ok);
   }
 
   .status-dot.warn {
-    background: hsl(38 92% 50%);
+    background: var(--warn);
   }
 
   .status-dot.error {
-    background: hsl(var(--destructive));
-  }
-
-  .dark .status-dot.ok {
-    background: hsl(142 69% 58%);
-  }
-
-  .dark .status-dot.warn {
-    background: hsl(46 96% 62%);
+    background: var(--drift);
   }
 
   .sidebar-toggle {
@@ -409,16 +410,16 @@
   }
 
   .nav-item-badge.warn {
-    background: hsl(38 92% 50% / 0.16);
-    color: hsl(29 80% 34%);
+    background: var(--warn-soft);
+    color: var(--warn);
   }
 
-  .dark .nav-item-badge.warn {
-    background: hsl(38 92% 50% / 0.18);
-    color: hsl(46 96% 64%);
+  .nav-item-badge.drift {
+    background: var(--drift-soft);
+    color: var(--drift);
   }
 
-  /* Collapsed sidebar keeps only the "needs a look" signal: an amber dot. */
+  /* Collapsed sidebar keeps only the "needs a look" signal dot. */
   .nav-item-badge-dot {
     position: absolute;
     top: 7px;
@@ -426,8 +427,12 @@
     width: 7px;
     height: 7px;
     border-radius: 9999px;
-    background: hsl(38 92% 50%);
+    background: var(--warn);
     box-shadow: 0 0 0 2px hsl(var(--card));
+  }
+
+  .nav-item-badge-dot.drift {
+    background: var(--drift);
   }
 
   .nav-item:hover {
@@ -640,9 +645,31 @@
     }
   }
 
+  @keyframes ac-slide-in-right {
+    from {
+      opacity: 0;
+      transform: translateX(24px);
+    }
+  }
+
+  .ac-dialog-overlay {
+    animation: ac-fade-in 140ms ease-out;
+  }
+
+  .ac-dialog-panel {
+    animation: ac-pop-in 140ms ease-out;
+  }
+
+  .ac-drawer-panel {
+    animation: ac-slide-in-right 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .settings-overlay,
-    .settings-dialog {
+    .settings-dialog,
+    .ac-dialog-overlay,
+    .ac-dialog-panel,
+    .ac-drawer-panel {
       animation: none;
     }
   }
@@ -652,7 +679,15 @@
     min-height: 0;
     height: 100%;
     overflow: auto;
-    padding: 28px;
+    padding: 24px 28px;
+  }
+
+  .page-container {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    max-width: 1280px;
+    min-width: 0;
   }
 
   /* ---- Main panel ---- */

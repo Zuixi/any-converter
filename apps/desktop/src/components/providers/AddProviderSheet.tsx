@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-
-import { Button, Card, CardContent, Input } from "@any-converter/ui";
+import { useI18n } from "@any-converter/core";
+import { Button, Input } from "@any-converter/ui";
 
 import {
   PLUGIN_CATALOG,
@@ -16,6 +16,7 @@ import {
   type InstalledPlugin,
   type SignInTask,
 } from "../../lib/management";
+import { Dialog } from "../layout/Dialog";
 import { ErrorBanner } from "../layout/ErrorBanner";
 import { Field } from "../layout/Field";
 import { SignInFlow } from "./SignInFlow";
@@ -23,17 +24,19 @@ import { VendorProviderModal } from "./VendorProviderModal";
 import { accountForTask, useProvidersStrings } from "./strings";
 
 /**
- * Zone 3: everything onboarding, in place — sign in to a subscription,
- * install-and-sign-in to a plugin, or fill a vendor API key. Choosing a
- * tile never leaves the page: its form or flow opens under the sheet.
+ * On-demand onboarding dialog: sign in to a subscription, install-and-sign-in
+ * to a plugin, or configure a vendor/relay API key.
  */
 export function AddProviderSheet({
   accounts,
   onChanged,
+  onClose,
 }: {
   accounts: AccountEntry[];
   onChanged: () => Promise<void>;
+  onClose: () => void;
 }) {
+  const { t } = useI18n();
   const s = useProvidersStrings();
   const { describeError } = useServerRequest();
   const [query, setQuery] = useState("");
@@ -88,28 +91,31 @@ export function AddProviderSheet({
     }
   };
 
+  const hasChildDialog =
+    subscription !== undefined ||
+    presetId !== undefined ||
+    (pluginEntry !== undefined && pluginEntry !== "installing" && !pluginEntry.error);
+
   return (
-    <Card>
-      <CardContent className="grid gap-5 pt-6" data-testid="add-provider-sheet">
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-sm font-medium">{s.addTitle}</p>
-          <span className="grow" />
-          <Input
-            className="w-72"
-            value={query}
-            placeholder={s.addSearch}
-            onChange={(event) => setQuery(event.target.value)}
-            data-testid="add-provider-search"
-          />
-        </div>
+    <Dialog wide title={s.addTitle} onClose={onClose} escape={!hasChildDialog}>
+      <div className="grid gap-5" data-testid="add-provider-sheet">
+        <Input
+          value={query}
+          placeholder={s.addSearch}
+          onChange={(event) => setQuery(event.target.value)}
+          data-testid="add-provider-search"
+        />
 
         {/* subscriptions: sign in, no key */}
         <SheetSection title={s.sectionSubs} hint={s.sectionSubsHint}>
-          {SUBSCRIPTION_PRESETS.filter((preset) => matches([preset.label, preset.id])).map((preset) => (
+          {SUBSCRIPTION_PRESETS.filter((preset) =>
+            matches([preset.label, preset.id, t(preset.noteKey)]),
+          ).map((preset) => (
             <button
               key={preset.id}
               type="button"
-              className="flex flex-col items-start gap-0.5 rounded-md border bg-background px-3 py-2 text-left text-sm shadow-sm transition-colors hover:border-primary/50"
+              title={t(preset.noteKey)}
+              className="flex flex-col items-start gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-[13px] transition-colors hover:border-primary/50"
               data-testid={`sub-${preset.id}`}
               onClick={() => {
                 setPluginEntry(undefined);
@@ -129,7 +135,7 @@ export function AddProviderSheet({
             <button
               key={entry.spec}
               type="button"
-              className="flex flex-col items-start gap-0.5 rounded-md border bg-background px-3 py-2 text-left text-sm shadow-sm transition-colors hover:border-primary/50"
+              className="flex flex-col items-start gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-[13px] transition-colors hover:border-primary/50"
               data-testid={`plugin-${entry.label}`}
               title={entry.note}
               onClick={() => {
@@ -142,8 +148,8 @@ export function AddProviderSheet({
               <span className="text-xs text-muted-foreground">plugin</span>
             </button>
           ))}
-          <div className="flex items-end gap-2">
-            <div className="w-80">
+          <div className="flex w-full flex-wrap items-end gap-2">
+            <div className="min-w-0 flex-1 max-w-sm">
               <Field label={s.sectionPlugins} help="">
                 <Input
                   value={pluginSpec}
@@ -177,7 +183,7 @@ export function AddProviderSheet({
                 <button
                   key={preset.id}
                   type="button"
-                  className="flex flex-col items-start gap-0.5 rounded-md border bg-background px-3 py-2 text-left text-sm shadow-sm transition-colors hover:border-primary/50"
+                  className="flex flex-col items-start gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-[13px] transition-colors hover:border-primary/50"
                   data-testid={`preset-${preset.id}`}
                   onClick={() => {
                     setSubscription(undefined);
@@ -191,7 +197,7 @@ export function AddProviderSheet({
               ))}
               <button
                 type="button"
-                className="flex flex-col items-start gap-0.5 rounded-md border bg-background px-3 py-2 text-left text-sm shadow-sm transition-colors hover:border-primary/50"
+                className="flex flex-col items-start gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-[13px] transition-colors hover:border-primary/50"
                 data-testid="preset-custom"
                 onClick={() => {
                   setSubscription(undefined);
@@ -208,8 +214,7 @@ export function AddProviderSheet({
 
         {error && <ErrorBanner message={error} />}
 
-        {/* — the open flow, under the sheet — */}
-
+        {/* stacked child flows */}
         {subscription && (
           <SignInFlow
             key={subscription}
@@ -224,12 +229,12 @@ export function AddProviderSheet({
         {pluginEntry !== undefined && (
           <div className="grid gap-3 border-t pt-4" data-testid="plugin-flow">
             {pluginEntry === "installing" ? (
-              <p className="text-sm text-muted-foreground">{s.installing}</p>
+              <p className="text-[13px] text-muted-foreground">{s.installing}</p>
             ) : pluginEntry.error ? (
               <ErrorBanner message={`${s.installFailed}: ${pluginEntry.error}`} />
             ) : (
               <>
-                <p className="text-sm text-muted-foreground">
+                <p className="text-[13px] text-muted-foreground">
                   {pluginEntry.spec} · {pluginEntry.providers.map((served) => served.id).join(", ")}
                 </p>
                 {pluginEntry.providers.map((served) => (
@@ -255,12 +260,13 @@ export function AddProviderSheet({
             onDone={async () => {
               close();
               await onChanged();
+              onClose();
             }}
             onClose={close}
           />
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Dialog>
   );
 
   /// The shared finish for sign-ins: bind the account to a provider named

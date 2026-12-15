@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useI18n } from "@any-converter/core";
 
 import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@any-converter/ui";
 
@@ -12,7 +13,7 @@ import {
 } from "../../lib/management";
 import { ErrorBanner } from "../layout/ErrorBanner";
 import { Field } from "../layout/Field";
-import { Modal } from "./Modal";
+import { Dialog } from "../layout/Dialog";
 import { ModelPicker, type PickerModel } from "./ModelPicker";
 import { useProvidersStrings } from "./strings";
 
@@ -57,6 +58,7 @@ export function VendorProviderModal({
   onDone: () => Promise<void>;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const s = useProvidersStrings();
   const { describeError } = useServerRequest();
   const preset = PROVIDER_PRESETS.find((entry) => entry.id === presetId) ?? PROVIDER_PRESETS[0];
@@ -179,8 +181,9 @@ export function VendorProviderModal({
   }, [report, selected]);
 
   return (
-    <Modal
+    <Dialog
       wide
+      stacked
       title={
         <span className="flex flex-wrap items-center gap-2" data-testid="vendor-modal">
           <span className="grid h-7 w-7 place-items-center rounded bg-muted text-xs font-semibold uppercase">
@@ -277,7 +280,7 @@ export function VendorProviderModal({
         {(report?.status === "ok" || pickerModels.length > 0) && (
           <div className="grid gap-2">
             {report?.status === "ok" && (
-              <p className="text-sm text-emerald-600 dark:text-emerald-400">
+              <p className="text-xs font-medium text-ok">
                 {s.discoveryOk} · {report.count} ({report.latency_ms} ms)
               </p>
             )}
@@ -328,7 +331,7 @@ export function VendorProviderModal({
                 <SelectContent>
                   {AUTH_SCHEME_OPTIONS.map((option) => (
                     <SelectItem key={option.value} value={option.value}>
-                      {option.labelKey.slice(option.labelKey.lastIndexOf(".") + 1)}
+                      {t(option.labelKey)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -348,6 +351,6 @@ export function VendorProviderModal({
           </Button>
         </div>
       </div>
-    </Modal>
+    </Dialog>
   );
 }

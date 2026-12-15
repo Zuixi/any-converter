@@ -45,7 +45,7 @@ export function OnboardingChecklist({ stats }: { stats: DashboardStats }) {
       done: (stats.connectedAgents ?? 0) > 0,
     },
     {
-      to: "/playground",
+      to: "/logs",
       label: t("desktop.dashboard.checklist.request"),
       done: (stats.calls ?? 0) > 0,
     },

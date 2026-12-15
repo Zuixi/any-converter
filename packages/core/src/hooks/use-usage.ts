@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Heatmap, LedgerFilter, LedgerPage, UsageQuery, UsageSummary } from "@any-converter/shared";

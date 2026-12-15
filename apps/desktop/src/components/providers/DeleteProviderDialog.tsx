@@ -1,8 +1,7 @@
-import { Button } from "@any-converter/ui";
+import { ConfirmDialog } from "../layout/Dialog";
 
 import { agentMeta } from "../../lib/agents";
 import type { AgentSummary } from "../../lib/management";
-import { Modal } from "./Modal";
 import { useProvidersStrings } from "./strings";
 
 /**
@@ -29,28 +28,28 @@ export function DeleteProviderDialog({
   const s = useProvidersStrings();
 
   return (
-    <Modal
+    <ConfirmDialog
       title={s.deleteInUseTitle.replace("{provider}", provider)}
-      onClose={busy ? () => undefined : onCancel}
-    >
-      <p className="text-sm text-muted-foreground">{s.deleteInUseBody}</p>
-      <ul className="grid gap-1.5 rounded-md border bg-muted/30 px-3 py-2 text-sm">
-        {agents.map((agent) => (
-          <li key={agent.id} className="flex min-w-0 items-baseline justify-between gap-3">
-            <span className="font-medium">{agentMeta(agent.id).label}</span>
-            <code className="truncate font-mono text-xs text-muted-foreground">{agent.model}</code>
-          </li>
-        ))}
-      </ul>
-      <p className="text-sm text-muted-foreground">{s.deleteInUseHint}</p>
-      <div className="flex justify-end gap-2">
-        <Button size="sm" variant="outline" disabled={busy} onClick={onCancel}>
-          {s.cancel}
-        </Button>
-        <Button size="sm" variant="destructive" disabled={busy} onClick={onConfirm}>
-          {busy ? s.deleting : s.deleteInUseConfirm}
-        </Button>
-      </div>
-    </Modal>
+      description={s.deleteInUseBody}
+      detail={
+        <div className="grid gap-3">
+          <ul className="grid gap-1.5 rounded-lg border bg-muted/30 px-3 py-2 text-[13px]">
+            {agents.map((agent) => (
+              <li key={agent.id} className="flex min-w-0 items-baseline justify-between gap-3">
+                <span className="font-medium">{agentMeta(agent.id).label}</span>
+                <code className="truncate font-mono text-xs text-muted-foreground">{agent.model}</code>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[13px] text-muted-foreground">{s.deleteInUseHint}</p>
+        </div>
+      }
+      cancelLabel={s.cancel}
+      confirmLabel={busy ? s.deleting : s.deleteInUseConfirm}
+      destructive
+      busy={busy}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    />
   );
 }

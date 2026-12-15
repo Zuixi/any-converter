@@ -108,7 +108,7 @@ export function RouteEditor({
       {collidesWith && (
         <div
           role="alert"
-          className="grid gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300"
+          className="grid gap-2 rounded-lg border border-warn/35 bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn"
         >
           <p>{t("desktop.routes.upsertWarning").replace("{pattern}", collidesWith)}</p>
           <label className="flex items-start gap-2">

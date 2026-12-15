@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@any-converter/core";
-import { Button, Card, CardContent } from "@any-converter/ui";
+import { AlertBanner, Button, Card, CardContent, Input, PageHeader, SegmentedControl } from "@any-converter/ui";
 
 import { AgentDiffModal } from "../components/agents/AgentDiffModal";
 import { AgentRow, type AgentAction, type AgentActionOptions } from "../components/agents/AgentRow";
-import { Header } from "../components/layout/Header";
+import { ConfirmDialog } from "../components/layout/Dialog";
 import { agentMeta, STATUS_ORDER } from "../lib/agents";
 import {
   management,
@@ -13,26 +13,34 @@ import {
   type AgentSummary,
 } from "../lib/management";
 
+type AgentFilter = "all" | "wired" | "available" | "absent";
+
 /** Rows share one list; captions only split the states worth telling apart. */
-const GROUPS: ReadonlyArray<{ statuses: AgentStatus[]; labelKey: "agents.group.wired" | "agents.group.available" | "agents.group.absent" }> = [
-  { statuses: ["connected", "drifted"], labelKey: "agents.group.wired" },
-  { statuses: ["disconnected"], labelKey: "agents.group.available" },
-  { statuses: ["absent"], labelKey: "agents.group.absent" },
+const GROUPS: ReadonlyArray<{
+  key: Exclude<AgentFilter, "all">;
+  statuses: AgentStatus[];
+  labelKey: "agents.group.wired" | "agents.group.available" | "agents.group.absent";
+}> = [
+  { key: "wired", statuses: ["connected", "drifted"], labelKey: "agents.group.wired" },
+  { key: "available", statuses: ["disconnected"], labelKey: "agents.group.available" },
+  { key: "absent", statuses: ["absent"], labelKey: "agents.group.absent" },
 ];
 
 export function AgentsPage() {
   const { t } = useI18n();
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [models, setModels] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<AgentFilter>("all");
+  const [showAbsent, setShowAbsent] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [diffAgent, setDiffAgent] = useState<AgentSummary | null>(null);
+  const [pendingDisconnect, setPendingDisconnect] = useState<AgentSummary | null>(null);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const visible = useRef(true);
 
-  // Management calls travel over Tauri IPC (see useServerRequest); the
-  // webview never fetches the embedded server cross-origin.
   const { describeError } = useServerRequest();
 
   const refresh = useCallback(async () => {
@@ -62,11 +70,8 @@ export function AgentsPage() {
     };
   }, [refresh]);
 
-  const act = useCallback(
+  const executeAction = useCallback(
     async (agent: AgentSummary, action: AgentAction, options?: AgentActionOptions) => {
-      if (action === "disconnect" && !window.confirm(t("agents.confirm.disconnect").replace("{agent}", agentMeta(agent.id).label))) {
-        return;
-      }
       setBusy(`${agent.id}:${action}`);
       setNotice(undefined);
       try {
@@ -96,6 +101,17 @@ export function AgentsPage() {
     [refresh, describeError, t],
   );
 
+  const act = useCallback(
+    (agent: AgentSummary, action: AgentAction, options?: AgentActionOptions) => {
+      if (action === "disconnect") {
+        setPendingDisconnect(agent);
+        return;
+      }
+      void executeAction(agent, action, options);
+    },
+    [executeAction],
+  );
+
   const sorted = useMemo(
     () =>
       [...agents].sort(
@@ -106,83 +122,167 @@ export function AgentsPage() {
     [agents],
   );
 
+  const counts = useMemo(() => {
+    let wired = 0;
+    let available = 0;
+    let absent = 0;
+    for (const agent of agents) {
+      if (agent.status === "connected" || agent.status === "drifted") wired += 1;
+      else if (agent.status === "disconnected") available += 1;
+      else absent += 1;
+    }
+    return { all: agents.length, wired, available, absent };
+  }, [agents]);
+
+  const trimmedQuery = query.trim().toLowerCase();
+  const filtered = useMemo(() => {
+    const words = trimmedQuery.split(/\s+/).filter(Boolean);
+    return sorted.filter((agent) => {
+      if (filter === "wired" && agent.status !== "connected" && agent.status !== "drifted") return false;
+      if (filter === "available" && agent.status !== "disconnected") return false;
+      if (filter === "absent" && agent.status !== "absent") return false;
+      if (words.length === 0) return true;
+      const haystack = `${agent.id} ${agentMeta(agent.id).label} ${agent.model ?? ""}`.toLowerCase();
+      return words.every((word) => haystack.includes(word));
+    });
+  }, [sorted, filter, trimmedQuery]);
+
   const hasDrift = agents.some((agent) => agent.status === "drifted");
+  // When searching or explicitly filtering `absent`, always expand absent rows.
+  const absentExpanded = showAbsent || filter === "absent" || trimmedQuery.length > 0;
+
+  const filterOptions = [
+    { value: "all" as const, label: t("agents.filter.all"), count: counts.all },
+    { value: "wired" as const, label: t("agents.filter.wired"), count: counts.wired },
+    { value: "available" as const, label: t("agents.filter.available"), count: counts.available },
+    { value: "absent" as const, label: t("agents.filter.absent"), count: counts.absent },
+  ];
 
   return (
     <>
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <Header title={t("nav.agents")} subtitle={t("agents.subtitle")} />
-        <div className="flex flex-wrap items-center gap-2 pb-1">
-          {models.length > 0 ? (
-            <span className="text-sm text-muted-foreground">
-              {t("agents.modelCount").replace("{count}", String(models.length))}
-            </span>
-          ) : (
-            <span className="text-sm text-muted-foreground">{t("agents.noModels")}</span>
+      <section className="page-container">
+        <PageHeader
+          title={t("nav.agents")}
+          description={t("agents.subtitle")}
+          actions={
+            <>
+              <span className="text-xs text-muted-foreground">
+                {models.length > 0
+                  ? t("agents.modelCount").replace("{count}", String(models.length))
+                  : t("agents.noModels")}
+              </span>
+              <Button size="sm" variant="outline" onClick={() => void refresh()}>
+                {t("agents.refresh")}
+              </Button>
+            </>
+          }
+        />
+
+        {error && <AlertBanner tone="error">{error}</AlertBanner>}
+        {notice && <AlertBanner tone="ok">{notice}</AlertBanner>}
+        {hasDrift && <AlertBanner tone="error">{t("agents.drift_banner")}</AlertBanner>}
+
+        {agents.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SegmentedControl
+              options={filterOptions}
+              value={filter}
+              onChange={setFilter}
+              ariaLabel={t("nav.agents")}
+            />
+            <Input
+              className="w-64"
+              value={query}
+              placeholder={t("agents.searchPlaceholder")}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </div>
+        )}
+
+        {agents.length === 0 ? (
+          <Card>
+            <CardContent className="grid justify-items-center gap-1 py-10 text-center">
+              <p className="font-medium">{t("agents.empty.title")}</p>
+              <p className="max-w-md text-[13px] text-muted-foreground">{t("agents.empty.body")}</p>
+            </CardContent>
+          </Card>
+        ) : filtered.length === 0 ? (
+          <div className="rounded-xl border bg-card px-4 py-8 text-center text-[13px] text-muted-foreground">
+            {t("agents.noMatches")}
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-xl border bg-card">
+            {GROUPS.map((group) => {
+              const rows = filtered.filter((agent) => group.statuses.includes(agent.status));
+              if (rows.length === 0) return null;
+              const isAbsentGroup = group.key === "absent";
+              const collapsed = isAbsentGroup && !absentExpanded;
+              return (
+                <section key={group.labelKey} aria-label={t(group.labelKey)}>
+                  <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-4 py-2">
+                    <h2 className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+                      {t(group.labelKey)}
+                      <span className="ml-1.5 tabular-nums opacity-75">({rows.length})</span>
+                    </h2>
+                    {isAbsentGroup && filter === "all" && trimmedQuery.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAbsent((value) => !value)}
+                        className="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        {showAbsent
+                          ? t("agents.group.hideAbsent")
+                          : t("agents.group.showAbsent").replace("{count}", String(rows.length))}
+                      </button>
+                    )}
+                  </div>
+                  {!collapsed && (
+                    <ul className="divide-y">
+                      {rows.map((agent) => (
+                        <AgentRow
+                          key={agent.id}
+                          agent={agent}
+                          models={models}
+                          expanded={openId === agent.id}
+                          busy={busy?.startsWith(`${agent.id}:`) ?? false}
+                          onToggle={() => setOpenId((current) => (current === agent.id ? null : agent.id))}
+                          onAction={(action, options) => act(agent, action, options)}
+                          onViewDiff={() => setDiffAgent(agent)}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {diffAgent && <AgentDiffModal agent={diffAgent} onClose={() => setDiffAgent(null)} />}
+
+      {pendingDisconnect && (
+        <ConfirmDialog
+          title={t("agents.confirm.disconnectTitle").replace(
+            "{agent}",
+            agentMeta(pendingDisconnect.id).label,
           )}
-          <Button size="sm" variant="outline" onClick={() => void refresh()}>
-            {t("agents.refresh")}
-          </Button>
-        </div>
-      </div>
-
-      {error && (
-        <Card className="border-destructive/60">
-          <CardContent className="pt-6 text-sm text-destructive">{error}</CardContent>
-        </Card>
+          description={t("agents.confirm.disconnect").replace(
+            "{agent}",
+            agentMeta(pendingDisconnect.id).label,
+          )}
+          cancelLabel={t("agents.confirm.cancel")}
+          confirmLabel={t("agents.restore")}
+          destructive
+          busy={busy === `${pendingDisconnect.id}:disconnect`}
+          onCancel={() => setPendingDisconnect(null)}
+          onConfirm={() => {
+            const target = pendingDisconnect;
+            setPendingDisconnect(null);
+            void executeAction(target, "disconnect");
+          }}
+        />
       )}
-      {notice && (
-        <Card>
-          <CardContent className="pt-6 text-sm text-muted-foreground">{notice}</CardContent>
-        </Card>
-      )}
-      {hasDrift && (
-        <Card className="border-amber-500/60 dark:border-amber-500/40">
-          <CardContent className="pt-6 text-sm text-amber-600 dark:text-amber-400">
-            {t("agents.drift_banner")}
-          </CardContent>
-        </Card>
-      )}
-
-      {agents.length === 0 ? (
-        <Card>
-          <CardContent className="grid justify-items-center gap-1 py-10 text-center">
-            <p className="font-medium">{t("agents.empty.title")}</p>
-            <p className="max-w-md text-sm text-muted-foreground">{t("agents.empty.body")}</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="overflow-hidden rounded-lg border bg-card">
-          {GROUPS.map((group) => {
-            const rows = sorted.filter((agent) => group.statuses.includes(agent.status));
-            if (rows.length === 0) return null;
-            return (
-              <section key={group.labelKey} aria-label={t(group.labelKey)}>
-                <h2 className="border-b bg-muted/40 px-4 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  {t(group.labelKey)}
-                </h2>
-                <ul className="divide-y">
-                  {rows.map((agent) => (
-                    <AgentRow
-                      key={agent.id}
-                      agent={agent}
-                      models={models}
-                      expanded={openId === agent.id}
-                      busy={busy?.startsWith(`${agent.id}:`) ?? false}
-                      onToggle={() => setOpenId((current) => (current === agent.id ? null : agent.id))}
-                      onAction={(action, options) => void act(agent, action, options)}
-                      onViewDiff={() => setDiffAgent(agent)}
-                    />
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
-        </div>
-      )}
-    </div>
-    {diffAgent && <AgentDiffModal agent={diffAgent} onClose={() => setDiffAgent(null)} />}
     </>
   );
 }

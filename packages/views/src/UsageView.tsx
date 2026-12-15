@@ -1,16 +1,22 @@
-"use client";
-
 import { useMemo, useState } from "react";
 
 import type { Granularity, SplitDim, UsageGroup } from "@any-converter/shared";
-import { formatDuration } from "@any-converter/shared";
-import { Button, Card, CardContent, CardHeader, CardTitle } from "@any-converter/ui";
-import { UsageChart, useHeatmap, useI18n, useUsage } from "@any-converter/core";
+import { formatCostUsd, formatDuration } from "@any-converter/shared";
+import {
+  AlertBanner,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  PageHeader,
+  SegmentedControl,
+} from "@any-converter/ui";
+import { UsageChart, UsageHeatmap, useHeatmap, useI18n, useUsage } from "@any-converter/core";
 import type { UsageMetric } from "@any-converter/core";
-// The heatmap is imported from its own module: the core barrel is not part of
-// this change's surface.
-import { UsageHeatmap } from "@any-converter/core";
 
+import { LedgerView } from "./LedgerView";
+
+type UsageTab = "overview" | "ledger";
 type Preset = "today" | "7d" | "30d" | "all";
 
 const PRESETS = [
@@ -74,14 +80,13 @@ function toIsoSeconds(date: Date): string {
 
 export function UsageView() {
   const { t } = useI18n();
+  const [tab, setTab] = useState<UsageTab>("overview");
+  const [selectedDay, setSelectedDay] = useState<string>();
   const [preset, setPreset] = useState<Preset>("7d");
   const [granularity, setGranularity] = useState<Granularity>(DEFAULT_GRANULARITY["7d"]);
   const [metric, setMetric] = useState<UsageMetric>("tokens");
   const [split, setSplit] = useState<Split>("none");
 
-  // Anchor the range per period change: recomputing "now" on every render would
-  // hand useUsage a new query key and refetch in a loop. The split is optional,
-  // so `none` leaves it out rather than sending an empty value.
   const query = useMemo(
     () => ({
       ...presetRange(preset),
@@ -91,13 +96,16 @@ export function UsageView() {
     [preset, granularity, split],
   );
   const { summary, loading, error } = useUsage(query);
-  // The heatmap runs its own 53-week span; the range here only satisfies the
-  // filter shape the request carries, so it refetches with the preset.
   const { heatmap } = useHeatmap({ from: query.from, to: query.to });
 
   const choosePreset = (next: Preset) => {
     setPreset(next);
     setGranularity(DEFAULT_GRANULARITY[next]);
+  };
+
+  const handleSelectDay = (date: string) => {
+    setSelectedDay(date);
+    setTab("ledger");
   };
 
   const ready = !loading && !error && summary !== null;
@@ -110,150 +118,175 @@ export function UsageView() {
   const totals = summary?.totals;
   const notAvailable = t("usage.notAvailable");
 
+  const tabOptions = [
+    { value: "overview" as const, label: t("usage.tab.overview") },
+    { value: "ledger" as const, label: t("usage.tab.ledger") },
+  ];
+
   return (
-    <div className="grid gap-6">
-      <div className="grid gap-2">
-        <h1 className="text-3xl font-bold">{t("usage.title")}</h1>
-        <p className="text-muted-foreground">{t("usage.subtitle")}</p>
-      </div>
+    <section className="page-container">
+      <PageHeader
+        title={t("usage.title")}
+        description={t("usage.subtitle")}
+        actions={
+          <SegmentedControl
+            options={tabOptions}
+            value={tab}
+            onChange={setTab}
+            ariaLabel={t("usage.title")}
+          />
+        }
+      />
 
-      <div className="flex flex-wrap items-end gap-6">
-        <div className="grid gap-2">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("usage.period")}</span>
-          <div className="flex flex-wrap gap-2">
-            {PRESETS.map((item) => (
-              <Button
-                key={item.value}
-                type="button"
-                size="sm"
-                variant={preset === item.value ? "default" : "outline"}
-                aria-pressed={preset === item.value}
-                onClick={() => choosePreset(item.value)}
-              >
-                {t(item.key)}
-              </Button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid gap-2">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {t("usage.granularity")}
-          </span>
-          <div className="flex flex-wrap gap-2">
-            {GRANULARITIES.map((item) => (
-              <Button
-                key={item.value}
-                type="button"
-                size="sm"
-                variant={granularity === item.value ? "default" : "outline"}
-                aria-pressed={granularity === item.value}
-                onClick={() => setGranularity(item.value)}
-              >
-                {t(item.key)}
-              </Button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid gap-2">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {t("usage.metric")}
-          </span>
-          <div className="flex flex-wrap gap-2">
-            {METRICS.map((item) => (
-              <Button
-                key={item.value}
-                type="button"
-                size="sm"
-                variant={metric === item.value ? "default" : "outline"}
-                aria-pressed={metric === item.value}
-                onClick={() => setMetric(item.value)}
-              >
-                {t(item.key)}
-              </Button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid gap-2">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {t("usage.split")}
-          </span>
-          <div className="flex flex-wrap gap-2">
-            {SPLITS.map((item) => (
-              <Button
-                key={item.value}
-                type="button"
-                size="sm"
-                variant={split === item.value ? "default" : "outline"}
-                aria-pressed={split === item.value}
-                onClick={() => setSplit(item.value)}
-              >
-                {t(item.key)}
-              </Button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("usage.metrics")}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {loading && <p className="text-muted-foreground">{t("usage.loading")}</p>}
-          {error && <p className="text-destructive">{error}</p>}
-          {ready && isEmpty && <p className="text-muted-foreground">{t("usage.empty")}</p>}
-          {ready && !isEmpty && totals !== undefined && (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
-              <MetricCard title={t("usage.totalTokens")} value={formatNumber(totals.input_tokens + totals.output_tokens)} />
-              <MetricCard title={t("usage.hitRate")} value={formatHitRate(totals.hit_rate, notAvailable)} />
-              <MetricCard
-                title={t("usage.cost")}
-                value={formatCost(totals.cost_usd)}
-                detail={
-                  totals.unpriced > 0
-                    ? `${formatNumber(totals.unpriced)} ${t("usage.unpricedCalls")}`
-                    : undefined
-                }
+      {tab === "ledger" ? (
+        <LedgerView selectedDay={selectedDay} onClearDay={() => setSelectedDay(undefined)} />
+      ) : (
+        <div className="grid gap-5">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 rounded-xl border bg-card px-4 py-3">
+            <ControlGroup label={t("usage.period")}>
+              <SegmentedControl
+                options={PRESETS.map((item) => ({ value: item.value, label: t(item.key) }))}
+                value={preset}
+                onChange={choosePreset}
+                ariaLabel={t("usage.period")}
               />
-              <MetricCard title={t("usage.avgLatency")} value={formatLatency(totals.mean_latency_ms, notAvailable)} />
-              <MetricCard title={t("usage.maxLatency")} value={formatLatency(totals.latency_max_ms, notAvailable)} />
-              <MetricCard title={t("usage.errors")} value={formatNumber(totals.errors)} />
-              <MetricCard title={t("usage.retried")} value={formatNumber(totals.retried ?? 0)} />
+            </ControlGroup>
+
+            <ControlGroup label={t("usage.granularity")}>
+              <SegmentedControl
+                options={GRANULARITIES.map((item) => ({ value: item.value, label: t(item.key) }))}
+                value={granularity}
+                onChange={setGranularity}
+                ariaLabel={t("usage.granularity")}
+              />
+            </ControlGroup>
+
+            <ControlGroup label={t("usage.metric")}>
+              <SegmentedControl
+                options={METRICS.map((item) => ({ value: item.value, label: t(item.key) }))}
+                value={metric}
+                onChange={setMetric}
+                ariaLabel={t("usage.metric")}
+              />
+            </ControlGroup>
+
+            <ControlGroup label={t("usage.split")}>
+              <SegmentedControl
+                options={SPLITS.map((item) => ({ value: item.value, label: t(item.key) }))}
+                value={split}
+                onChange={setSplit}
+                ariaLabel={t("usage.split")}
+              />
+            </ControlGroup>
+          </div>
+
+          {error && <AlertBanner tone="error">{error}</AlertBanner>}
+          {loading && !summary && (
+            <div className="rounded-xl border bg-card px-4 py-6 text-[13px] text-muted-foreground">
+              {t("usage.loading")}
             </div>
           )}
-        </CardContent>
-      </Card>
-
-      {ready && !isEmpty && summary !== null && (
-        <>
-          <UsageChart data={summary.series} metric={metric} stacked={split !== "none"} />
-          {/* The Ledger tab owns day drill-down, so this click is a no-op for now. */}
-          {heatmap !== null && <UsageHeatmap data={heatmap} onSelectDay={() => undefined} />}
-          <RankingTable idLabel={t("usage.byProvider")} title={t("usage.byProvider")} groups={summary.by_provider} />
-          <RankingTable idLabel={t("usage.byModel")} title={t("usage.byModel")} groups={summary.by_model} showProvider />
-          {summary.by_account !== undefined && summary.by_account.length > 0 && (
-            <RankingTable
-              idLabel={t("usage.account")}
-              title={t("usage.byAccount")}
-              groups={summary.by_account}
-              showProvider
-            />
+          {ready && isEmpty && (
+            <div className="rounded-xl border bg-card px-4 py-8 text-center text-[13px] text-muted-foreground">
+              {t("usage.empty")}
+            </div>
           )}
-        </>
+
+          {ready && !isEmpty && totals !== undefined && summary !== null && (
+            <>
+              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-4 xl:grid-cols-7">
+                <MetricCell
+                  title={t("usage.totalTokens")}
+                  value={formatNumber(totals.input_tokens + totals.output_tokens)}
+                />
+                <MetricCell title={t("usage.hitRate")} value={formatHitRate(totals.hit_rate, notAvailable)} />
+                <MetricCell
+                  title={t("usage.cost")}
+                  value={formatCostUsd(totals.cost_usd)}
+                  detail={
+                    totals.unpriced > 0
+                      ? `${formatNumber(totals.unpriced)} ${t("usage.unpricedCalls")}`
+                      : undefined
+                  }
+                />
+                <MetricCell
+                  title={t("usage.avgLatency")}
+                  value={formatLatency(totals.mean_latency_ms, notAvailable)}
+                />
+                <MetricCell
+                  title={t("usage.maxLatency")}
+                  value={formatLatency(totals.latency_max_ms, notAvailable)}
+                />
+                <MetricCell
+                  title={t("usage.errors")}
+                  value={formatNumber(totals.errors)}
+                  attention={totals.errors > 0}
+                />
+                <MetricCell title={t("usage.retried")} value={formatNumber(totals.retried ?? 0)} />
+              </div>
+
+              <UsageChart data={summary.series} metric={metric} stacked={split !== "none"} />
+
+              {heatmap !== null && (
+                <div className="grid gap-1.5">
+                  <UsageHeatmap
+                    data={heatmap}
+                    selectedDay={selectedDay}
+                    onSelectDay={handleSelectDay}
+                  />
+                  <p className="text-xs text-muted-foreground">{t("usage.heatmapHint")}</p>
+                </div>
+              )}
+
+              <RankingTable idLabel={t("usage.byProvider")} title={t("usage.byProvider")} groups={summary.by_provider} />
+              <RankingTable idLabel={t("usage.byModel")} title={t("usage.byModel")} groups={summary.by_model} showProvider />
+              {summary.by_account !== undefined && summary.by_account.length > 0 && (
+                <RankingTable
+                  idLabel={t("usage.account")}
+                  title={t("usage.byAccount")}
+                  groups={summary.by_account}
+                  showProvider
+                />
+              )}
+            </>
+          )}
+        </div>
       )}
+    </section>
+  );
+}
+
+function ControlGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">{label}</span>
+      {children}
     </div>
   );
 }
 
-function MetricCard({ title, value, detail }: { title: string; value: string; detail?: string }) {
+function MetricCell({
+  title,
+  value,
+  detail,
+  attention = false,
+}: {
+  title: string;
+  value: string;
+  detail?: string;
+  attention?: boolean;
+}) {
   return (
-    <div className="rounded-md border bg-background p-4">
-      <div className="text-sm text-muted-foreground">{title}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
-      {detail !== undefined && <div className="text-xs text-muted-foreground tabular-nums">{detail}</div>}
+    <div className="flex min-w-0 flex-col bg-card px-3.5 py-3">
+      <div className={`truncate text-lg font-semibold leading-tight tabular-nums${attention ? " text-drift" : ""}`}>
+        {value}
+      </div>
+      <div className="mt-1 truncate text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
+        {title}
+      </div>
+      {detail !== undefined && (
+        <div className="mt-0.5 truncate text-[11px] tabular-nums text-muted-foreground">{detail}</div>
+      )}
     </div>
   );
 }
@@ -274,27 +307,30 @@ function RankingTable({
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="pb-2">
         <CardTitle>{title}</CardTitle>
       </CardHeader>
       <CardContent>
         {groups.length === 0 ? (
-          <p className="text-muted-foreground">{t("usage.empty")}</p>
+          <p className="text-[13px] text-muted-foreground">{t("usage.empty")}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-[13px]">
               <thead>
-                <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="py-2 pr-4 font-medium">{idLabel}</th>
-                  <th className="py-2 pr-4 text-right font-medium">{t("usage.callCount")}</th>
-                  <th className="py-2 pr-4 text-right font-medium">{t("usage.tokens")}</th>
-                  <th className="py-2 pr-4 text-right font-medium">{t("usage.hitRate")}</th>
-                  <th className="py-2 text-right font-medium">{t("usage.avgLatency")}</th>
+                <tr className="border-b text-left text-[11px] uppercase tracking-[0.04em] text-muted-foreground">
+                  <th className="py-2 pr-4 font-semibold">{idLabel}</th>
+                  <th className="py-2 pr-4 text-right font-semibold">{t("usage.callCount")}</th>
+                  <th className="py-2 pr-4 text-right font-semibold">{t("usage.tokens")}</th>
+                  <th className="py-2 pr-4 text-right font-semibold">{t("usage.hitRate")}</th>
+                  <th className="py-2 text-right font-semibold">{t("usage.avgLatency")}</th>
                 </tr>
               </thead>
               <tbody>
                 {groups.map((group) => (
-                  <tr key={`${group.id}:${group.provider ?? ""}:${group.model ?? ""}`} className="border-b last:border-b-0">
+                  <tr
+                    key={`${group.id}:${group.provider ?? ""}:${group.model ?? ""}`}
+                    className="border-b last:border-b-0"
+                  >
                     <td className="py-2 pr-4">
                       <div className="font-medium">{group.id}</div>
                       {showProvider && group.provider !== undefined && group.provider !== "" && (
@@ -332,12 +368,4 @@ function formatHitRate(value: number | null, notAvailable: string): string {
 
 function formatLatency(value: number | null, notAvailable: string): string {
   return value === null ? notAvailable : formatDuration(Math.round(value));
-}
-
-function formatCost(value: number): string {
-  return new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 4,
-  }).format(value);
 }

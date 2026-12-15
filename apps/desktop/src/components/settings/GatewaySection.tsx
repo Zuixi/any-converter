@@ -4,6 +4,7 @@ import { Button, Input } from "@any-converter/ui";
 
 import { ErrorBanner } from "../layout/ErrorBanner";
 import { Field } from "../layout/Field";
+import { RestartBanner } from "../layout/RestartBanner";
 import { useAsyncState } from "../../hooks/useAsyncState";
 import { management, useServerRequest, type AdminConfigView } from "../../lib/management";
 import { isDesktopApp } from "../../lib/platform";
@@ -75,7 +76,11 @@ export function GatewaySection() {
     <div className="grid gap-4">
       {(loadError || actionError) && <ErrorBanner message={loadError ?? actionError ?? ""} />}
       {config?.restart_required && (
-        <p className="text-sm text-muted-foreground">{t("desktop.config.restartRequired")}</p>
+        <RestartBanner
+          onRestarted={() => {
+            void management.getConfig().then(setConfig).catch(() => undefined);
+          }}
+        />
       )}
       <div className="flex w-full items-center gap-2 text-sm text-muted-foreground">
         <span>{t("desktop.settings.last_client")}</span>

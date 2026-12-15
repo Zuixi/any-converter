@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useI18n } from "@any-converter/core";
-import { Badge, Button, Card } from "@any-converter/ui";
+import { AlertBanner, Badge, Button, Card, PageHeader } from "@any-converter/ui";
 
 import { DeleteRouteDialog } from "../components/routes/DeleteRouteDialog";
 import { RouteEditor } from "../components/routes/RouteEditor";
@@ -13,7 +13,7 @@ import {
   type UpstreamOption,
 } from "../components/routes/types";
 import { ErrorBanner } from "../components/layout/ErrorBanner";
-import { Header } from "../components/layout/Header";
+import { RestartBanner } from "../components/layout/RestartBanner";
 import { useAsyncState } from "../hooks/useAsyncState";
 import {
   management,
@@ -196,22 +196,29 @@ export function RoutesPage() {
   };
 
   return (
-    <section className="grid gap-6">
-      <Header title={t("nav.routes")} subtitle={t("desktop.routes.subtitle")} />
+    <section className="page-container">
+      <PageHeader
+        title={t("nav.routes")}
+        description={t("desktop.routes.subtitle")}
+        actions={
+          <>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {config ? `${routes.length} ${t("desktop.routes.routeCount")}` : "—"}
+            </span>
+            <Button onClick={startCreate} disabled={editor !== null || configLoading || !config}>
+              + {t("desktop.routes.add")}
+            </Button>
+          </>
+        }
+      />
       {(loadError || actionError) && <ErrorBanner message={loadError ?? actionError ?? ""} />}
       {config?.restart_required && (
-        <p className="text-sm text-muted-foreground">{t("desktop.config.restartRequired")}</p>
+        <RestartBanner
+          onRestarted={() => {
+            void management.getConfig().then(setConfig).catch(() => undefined);
+          }}
+        />
       )}
-
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="text-sm text-muted-foreground">
-          {config ? `${routes.length} ${t("desktop.routes.routeCount")}` : "—"}
-        </span>
-        <span className="grow" />
-        <Button onClick={startCreate} disabled={editor !== null || configLoading || !config}>
-          {t("desktop.routes.add")}
-        </Button>
-      </div>
 
       {catalogLoading && <p className="text-xs text-muted-foreground">{t("desktop.routes.catalogLoading")}</p>}
       {catalogError && <p className="text-xs text-muted-foreground">{t("desktop.routes.catalogUnavailable")}</p>}
@@ -231,10 +238,7 @@ export function RoutesPage() {
         />
       )}
 
-      <p className="flex items-start gap-2 rounded-md border bg-muted/30 px-3 py-2 text-xs leading-5 text-muted-foreground">
-        <span aria-hidden="true">ℹ</span>
-        {t("desktop.routes.matchingHint")}
-      </p>
+      <AlertBanner tone="info">{t("desktop.routes.matchingHint")}</AlertBanner>
 
       {routes.length === 0 ? (
         <Card className="px-5 py-8 text-center">
@@ -314,7 +318,7 @@ export function RoutesPage() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="text-muted-foreground hover:text-destructive"
+                      className="text-muted-foreground hover:text-drift"
                       disabled={editor !== null || busy}
                       onClick={() => {
                         setActionError(undefined);

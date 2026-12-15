@@ -1,6 +1,4 @@
-"use client";
-
-import type { UsageBucket, UsageTotals } from "@any-converter/shared";
+import { formatCostUsd, type UsageBucket, type UsageTotals } from "@any-converter/shared";
 import { Card, CardContent, CardHeader, CardTitle } from "@any-converter/ui";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
@@ -17,7 +15,7 @@ export interface UsageChartProps {
 
 /** Ten hues, cycled when more split values survive than the palette has. */
 const PALETTE = [
-  "#2563eb",
+  "hsl(var(--primary))",
   "#16a34a",
   "#f59e0b",
   "#dc2626",
@@ -30,9 +28,9 @@ const PALETTE = [
 ] as const;
 
 /** What a stack's tail folds into, so the bars still reach the point's total. */
-const OTHER_COLOR = "#94a3b8";
-const GRID_COLOR = "#e5e7eb";
-const AXIS_COLOR = "#737373";
+const OTHER_COLOR = "hsl(var(--muted-foreground) / 0.55)";
+const GRID_COLOR = "hsl(var(--border))";
+const AXIS_COLOR = "hsl(var(--muted-foreground))";
 /** Below this, a gap is float noise rather than traffic the stack is missing. */
 const GAP_EPSILON = 1e-9;
 
@@ -110,9 +108,17 @@ export function UsageChart({ data, metric, stacked }: UsageChartProps) {
                 tickFormatter={(value: number | string) => formatTick(metric, numericValue(value))}
               />
               <Tooltip
-                cursor={{ fill: "rgba(148,163,184,0.12)" }}
+                cursor={{ fill: "hsl(var(--muted) / 0.65)" }}
                 formatter={(value, name) => [formatValue(metric, numericValue(value)), name]}
-                contentStyle={{ borderRadius: 6, borderColor: GRID_COLOR, fontSize: 12 }}
+                contentStyle={{
+                  borderRadius: 8,
+                  borderColor: "hsl(var(--border))",
+                  backgroundColor: "hsl(var(--popover))",
+                  color: "hsl(var(--popover-foreground))",
+                  fontSize: 12,
+                }}
+                labelStyle={{ color: "hsl(var(--popover-foreground))", fontWeight: 600 }}
+                itemStyle={{ color: "hsl(var(--popover-foreground))" }}
               />
               {model.stacked && (
                 <Legend iconType="square" iconSize={10} verticalAlign="bottom" wrapperStyle={{ fontSize: 12 }} />
@@ -290,11 +296,5 @@ function formatNumber(value: number): string {
 }
 
 function formatCost(value: number): string {
-  const abs = Math.abs(value);
-  return new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: abs >= 100 ? 0 : abs >= 1 ? 2 : 4,
-  }).format(value);
+  return formatCostUsd(value);
 }

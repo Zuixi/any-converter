@@ -10,8 +10,8 @@ import { SettingsDialog } from "../settings/SettingsDialog";
 
 interface NavBadge {
   count: number;
-  /** Amber styling + a corner dot when collapsed: something needs a look. */
-  warn?: boolean;
+  /** Semantic tone for attention badges (`drift` = red, `warn` = amber). */
+  tone?: "warn" | "drift";
   title?: string;
 }
 
@@ -28,7 +28,7 @@ function badgeForItem(
       return undefined;
     }
     if (driftedAgents > 0) {
-      return { count: driftedAgents, warn: true, title: agentsSummary };
+      return { count: driftedAgents, tone: "drift", title: agentsSummary };
     }
     if (connectedAgents > 0) {
       return { count: connectedAgents, title: agentsSummary };
@@ -108,12 +108,15 @@ export function Sidebar({
                     <Icon className="nav-item-icon" />
                     {!collapsed && <span className="nav-item-label">{label}</span>}
                     {!collapsed && badge && (
-                      <span className={badge.warn ? "nav-item-badge warn" : "nav-item-badge"}>
+                      <span className={badge.tone ? `nav-item-badge ${badge.tone}` : "nav-item-badge"}>
                         {badge.count}
                       </span>
                     )}
-                    {collapsed && badge?.warn && (
-                      <span className="nav-item-badge-dot" aria-hidden="true" />
+                    {collapsed && badge?.tone && (
+                      <span
+                        className={`nav-item-badge-dot ${badge.tone}`}
+                        aria-hidden="true"
+                      />
                     )}
                   </NavLink>
                 );

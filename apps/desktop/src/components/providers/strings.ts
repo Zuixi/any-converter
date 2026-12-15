@@ -16,7 +16,7 @@ export const STRINGS = {
     summaryRouted: "routed",
     unroutedWarning: "exposed but not routed",
     filter: "Filter providers…",
-    empty: "No providers yet — subscribe or add a key below.",
+    empty: "No providers yet — add a provider or sign in to a subscription to get started.",
     restartRequired: "Changes saved. Restart the server to apply them.",
     // card
     keyConfigured: "API key",
@@ -191,7 +191,7 @@ export const STRINGS = {
     summaryRouted: "已路由",
     unroutedWarning: "已暴露未路由",
     filter: "筛选供应商…",
-    empty: "还没有供应商 —— 在下方登录订阅或填入 Key。",
+    empty: "还没有供应商 —— 点击「添加服务商」登录订阅或填入 API Key。",
     restartRequired: "已保存，重启服务端后生效。",
     // card
     keyConfigured: "API Key",

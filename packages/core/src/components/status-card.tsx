@@ -1,5 +1,3 @@
-"use client";
-
 import { Card, CardContent, CardHeader, CardTitle, Badge } from "@any-converter/ui";
 import { formatBytes } from "@any-converter/shared";
 import type { StatusData } from "@any-converter/shared";

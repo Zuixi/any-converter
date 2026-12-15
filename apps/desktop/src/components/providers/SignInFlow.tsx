@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
-import { Button, Input } from "@any-converter/ui";
+import { AlertBanner, Button, Input } from "@any-converter/ui";
 
 import { PLUGIN_CATALOG, SUBSCRIPTION_PRESETS } from "../../lib/constants";
 import { useServerRequest, management, type AccountEntry, type SignInTask } from "../../lib/management";
 import { ErrorBanner } from "../layout/ErrorBanner";
 import { Field } from "../layout/Field";
-import { Modal } from "./Modal";
+import { Dialog } from "../layout/Dialog";
 import { accountForTask, hintFor, useProvidersStrings } from "./strings";
 
 /**
@@ -177,17 +177,9 @@ export function SignInFlow({
   const title = flowTitle(provider, spec);
 
   return (
-    <Modal title={`${title} · ${s.signIn}`} onClose={handleClose}>
-      {provider === "antigravity" && (
-        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
-          {s.antigravityRisk}
-        </p>
-      )}
-      {provider === "chatgpt-api" && (
-        <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-          {s.siwcHint}
-        </p>
-      )}
+    <Dialog stacked title={`${title} · ${s.signIn}`} onClose={handleClose}>
+      {provider === "antigravity" && <AlertBanner tone="warn">{s.antigravityRisk}</AlertBanner>}
+      {provider === "chatgpt-api" && <AlertBanner tone="info">{s.siwcHint}</AlertBanner>}
 
       {!task ? (
         <div className="grid gap-3">
@@ -238,11 +230,7 @@ export function SignInFlow({
                     >
                       ↗ {s.reopenUrl}
                     </a>
-                    {autoOpenFailed && (
-                      <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
-                        {s.autoOpenFailed}
-                      </p>
-                    )}
+                    {autoOpenFailed && <AlertBanner tone="warn">{s.autoOpenFailed}</AlertBanner>}
                   </>
                 ) : (
                   <p className="text-sm text-muted-foreground">{s.waitingForUrl}</p>
@@ -344,7 +332,7 @@ export function SignInFlow({
           )}
         </div>
       )}
-    </Modal>
+    </Dialog>
   );
 }
 
@@ -364,13 +352,13 @@ function SignInResult({ task, accounts }: { task: SignInTask; accounts: AccountE
   const s = useProvidersStrings();
   const account = accountForTask(task, accounts);
   return (
-    <div className="grid gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2">
-      <span className="text-sm font-medium">{s.signedInFlowDone}</span>
-      <span className="text-sm text-muted-foreground">
+    <div className="grid gap-1 rounded-lg border border-ok/35 bg-ok-soft px-3 py-2 text-ok">
+      <span className="text-[13px] font-medium">{s.signedInFlowDone}</span>
+      <span className="text-xs opacity-90">
         {task.provider}: {task.user || "—"}
         {account ? ` (${account.id})` : ""}
       </span>
-      <span className="text-[11px] text-muted-foreground">{s.routeConfigHint}</span>
+      <span className="text-[11px] opacity-80">{s.routeConfigHint}</span>
     </div>
   );
 }

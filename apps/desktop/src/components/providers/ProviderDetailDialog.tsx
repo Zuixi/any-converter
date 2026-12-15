@@ -17,7 +17,7 @@ import type { ProviderCardView } from "../../hooks/useProvidersOverview";
 import { ErrorBanner } from "../layout/ErrorBanner";
 import { Field } from "../layout/Field";
 import { ModelPicker, type PickerModel } from "./ModelPicker";
-import { Modal } from "./Modal";
+import { Dialog } from "../layout/Dialog";
 import { SignInFlow } from "./SignInFlow";
 import { accountForTask, parseManualModels, useProvidersStrings } from "./strings";
 
@@ -121,7 +121,7 @@ export function ProviderDetailDialog({
   const isPlugin = provider.plugin;
 
   return (
-    <Modal
+    <Dialog
       wide
       escape={addingAccount === undefined}
       title={
@@ -252,12 +252,12 @@ export function ProviderDetailDialog({
             {loading ? s.probing : s.probeAgain}
           </Button>
           {report?.status === "ok" && (
-            <span className="text-sm text-emerald-600 dark:text-emerald-400">
+            <span className="text-xs font-medium text-ok">
               {s.discoveryOk} · {report.count} ({report.latency_ms} ms)
             </span>
           )}
           {report && report.status !== "ok" && report.error && (
-            <span className="text-sm text-destructive">
+            <span className="text-xs font-medium text-drift">
               {s.discoveryFailed} — {report.error.message}
               {report.error.hint ? ` (${report.error.hint})` : ""}
             </span>
@@ -316,16 +316,14 @@ export function ProviderDetailDialog({
       </section>
 
       {error && <ErrorBanner message={error} />}
-      {notice && (
-        <p className="text-sm text-emerald-600 dark:text-emerald-400">{notice}</p>
-      )}
+      {notice && <p className="text-xs font-medium text-ok">{notice}</p>}
       <div className="flex justify-end gap-2 border-t pt-4">
         <Button variant="ghost" onClick={onClose}>
           {s.close}
         </Button>
         <Button onClick={() => void save()}>{s.saveModels}</Button>
       </div>
-    </Modal>
+    </Dialog>
   );
 
   async function moveUp(target: ProviderCardView, accountId: string, siblings: AccountEntry[]) {
@@ -409,10 +407,10 @@ function QuotaInline({ quota }: { quota: QuotaEntry | undefined }) {
           <span
             className={
               window.used >= 95
-                ? "block h-full bg-destructive"
+                ? "block h-full bg-drift"
                 : window.used >= 70
-                  ? "block h-full bg-amber-500"
-                  : "block h-full bg-emerald-500"
+                  ? "block h-full bg-warn"
+                  : "block h-full bg-ok"
             }
             style={{ width: `${Math.min(100, Math.max(0, window.used))}%` }}
           />

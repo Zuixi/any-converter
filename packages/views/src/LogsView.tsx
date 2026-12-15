@@ -1,17 +1,13 @@
-"use client";
-
 import { SessionList, useI18n } from "@any-converter/core";
+import { PageHeader } from "@any-converter/ui";
 
 export function LogsView() {
   const { t } = useI18n();
 
   return (
-    <div className="grid min-w-0 gap-6">
-      <div className="grid gap-2">
-        <h1 className="text-3xl font-bold">{t("logs.title")}</h1>
-        <p className="text-muted-foreground">{t("logs.subtitle")}</p>
-      </div>
+    <section className="page-container">
+      <PageHeader title={t("logs.title")} description={t("logs.subtitle")} />
       <SessionList />
-    </div>
+    </section>
   );
 }

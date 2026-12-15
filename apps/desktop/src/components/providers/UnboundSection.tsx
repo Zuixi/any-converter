@@ -5,7 +5,7 @@ import { Button, Input } from "@any-converter/ui";
 import { management, useServerRequest, type AccountEntry } from "../../lib/management";
 import { ErrorBanner } from "../layout/ErrorBanner";
 import { Field } from "../layout/Field";
-import { Modal } from "./Modal";
+import { Dialog } from "../layout/Dialog";
 import { useProvidersStrings } from "./strings";
 
 /**
@@ -116,7 +116,7 @@ function AttachDialog({
   };
 
   return (
-    <Modal title={`${s.attach.replace(/…$/, "")} · ${account.id}`} onClose={onClose}>
+    <Dialog title={`${s.attach.replace(/…$/, "")} · ${account.id}`} onClose={onClose}>
       <div className="grid gap-4">
         <Field label={s.attachName} help={s.attachHint}>
           <Input value={name} onChange={(event) => setName(event.target.value)} />
@@ -143,6 +143,6 @@ function AttachDialog({
           </Button>
         </div>
       </div>
-    </Modal>
+    </Dialog>
   );
 }

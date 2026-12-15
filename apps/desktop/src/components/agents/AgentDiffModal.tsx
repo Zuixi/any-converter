@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "@any-converter/core";
 
-import { Modal } from "../providers/Modal";
+import { Dialog } from "../layout/Dialog";
 import { agentMeta } from "../../lib/agents";
 import { diffLines } from "../../lib/line-diff";
 import { management, type AgentFileDiff, type AgentSummary } from "../../lib/management";
@@ -34,7 +34,7 @@ export function AgentDiffModal({
   }, [agent.id]);
 
   return (
-    <Modal
+    <Dialog
       wide
       title={t("agents.diff.title").replace("{agent}", agentMeta(agent.id).label)}
       onClose={onClose}
@@ -49,7 +49,7 @@ export function AgentDiffModal({
       {files?.map((file) => (
         <FileDiff key={file.path} file={file} />
       ))}
-    </Modal>
+    </Dialog>
   );
 }
 
@@ -106,8 +106,8 @@ function DiffPane({
               line.kind === "same"
                 ? ""
                 : side === "before"
-                  ? "bg-destructive/10 text-destructive"
-                  : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  ? "bg-drift-soft text-drift"
+                  : "bg-ok-soft text-ok"
             }
           >
             <span aria-hidden="true" className="select-none pr-1 opacity-60">

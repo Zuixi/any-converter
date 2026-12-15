@@ -68,19 +68,12 @@ export const navGroups: ReadonlyArray<{
     items: [{ path: "/dashboard", label: "nav.dashboard", Icon: DashboardIcon }],
   },
   {
-    labelKey: "nav.group.connections",
-    fallback: "Connections",
+    labelKey: "nav.group.configure",
+    fallback: "Configure",
     items: [
-      { path: "/agents", label: "nav.agents", Icon: AgentsIcon },
       { path: "/providers", label: "nav.providers", Icon: ProvidersIcon },
-    ],
-  },
-  {
-    labelKey: "nav.group.gateway",
-    fallback: "Gateway",
-    items: [
       { path: "/routes", label: "nav.routes", Icon: RoutesIcon },
-      { path: "/playground", label: "nav.playground", Icon: PlaygroundIcon },
+      { path: "/agents", label: "nav.agents", Icon: AgentsIcon },
     ],
   },
   {
@@ -90,6 +83,11 @@ export const navGroups: ReadonlyArray<{
       { path: "/logs", label: "nav.logs", Icon: LogsIcon },
       { path: "/usage", label: "nav.usage", Icon: UsageIcon },
     ],
+  },
+  {
+    labelKey: "nav.group.tools",
+    fallback: "Tools",
+    items: [{ path: "/playground", label: "nav.playground", Icon: PlaygroundIcon }],
   },
 ];
 
@@ -132,21 +130,21 @@ export type SubscriptionPreset = {
   /** The `provider` value `POST /v1/accounts/signin` takes. */
   id: string;
   label: string;
-  /** Shown under the tile / in the flow; the sign-in's own way of working. */
-  note: string;
+  /** Localized note shown under the tile / in the flow. */
+  noteKey: TranslationKey;
 };
 
 /**
  * Built-in subscription sign-ins ("log in, no key"): the `provider` picker
- * the accounts page had, now tiles in the add sheet.
+ * the accounts page had, now tiles in the add dialog.
  */
 export const SUBSCRIPTION_PRESETS: SubscriptionPreset[] = [
-  { id: "gemini", label: "Gemini", note: "Browser sign-in with a Google account." },
-  { id: "antigravity", label: "Antigravity", note: "Google may suspend an account it sees used outside Antigravity." },
-  { id: "codex", label: "Codex", note: "Signs in as Codex CLI; can write back to its auth.json." },
-  { id: "chatgpt-api", label: "ChatGPT", note: "Ends by pasting the address the browser landed on." },
-  { id: "copilot", label: "Copilot", note: "Shows a device code to confirm on GitHub." },
-  { id: "claude", label: "Claude", note: "Needs the `claude` command line installed." },
+  { id: "gemini", label: "Gemini", noteKey: "providers.sub.gemini" },
+  { id: "antigravity", label: "Antigravity", noteKey: "providers.sub.antigravity" },
+  { id: "codex", label: "Codex", noteKey: "providers.sub.codex" },
+  { id: "chatgpt-api", label: "ChatGPT", noteKey: "providers.sub.chatgpt-api" },
+  { id: "copilot", label: "Copilot", noteKey: "providers.sub.copilot" },
+  { id: "claude", label: "Claude", noteKey: "providers.sub.claude" },
 ];
 
 /** One plugin the add sheet offers to install and sign in to. */
