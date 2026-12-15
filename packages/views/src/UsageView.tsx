@@ -362,10 +362,10 @@ function formatNumber(value: number): string {
   return new Intl.NumberFormat().format(Math.round(value));
 }
 
-function formatHitRate(value: number | null, notAvailable: string): string {
-  return value === null ? notAvailable : `${(value * 100).toFixed(1)}%`;
+function formatHitRate(value: number | null | undefined, notAvailable: string): string {
+  return value == null || !Number.isFinite(value) ? notAvailable : `${(value * 100).toFixed(1)}%`;
 }
 
-function formatLatency(value: number | null, notAvailable: string): string {
-  return value === null ? notAvailable : formatDuration(Math.round(value));
+function formatLatency(value: number | null | undefined, notAvailable: string): string {
+  return value == null || !Number.isFinite(value) ? notAvailable : formatDuration(Math.round(value));
 }

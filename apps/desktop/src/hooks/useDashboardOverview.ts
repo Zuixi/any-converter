@@ -150,9 +150,13 @@ function derive(
     outputTokens: totals?.output_tokens,
     cacheReadTokens: totals?.cache_read_tokens,
     reasoningTokens: totals?.reasoning_tokens,
-    hitRatePct: totals ? (totals.hit_rate === null ? null : totals.hit_rate * 100) : undefined,
-    meanLatencyMs: totals ? totals.mean_latency_ms : undefined,
-    meanTtftMs: totals ? totals.mean_ttft_ms : undefined,
+    hitRatePct: totals
+      ? totals.hit_rate == null || !Number.isFinite(totals.hit_rate)
+        ? null
+        : totals.hit_rate * 100
+      : undefined,
+    meanLatencyMs: totals ? (totals.mean_latency_ms ?? null) : undefined,
+    meanTtftMs: totals ? (totals.mean_ttft_ms ?? null) : undefined,
     series: usage?.series.map((bucket) => ({
       day: bucket.label,
       calls: bucket.totals.calls,
