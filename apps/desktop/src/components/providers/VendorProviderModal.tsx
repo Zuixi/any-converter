@@ -15,6 +15,7 @@ import { ErrorBanner } from "../layout/ErrorBanner";
 import { Field } from "../layout/Field";
 import { Dialog } from "../layout/Dialog";
 import { ModelPicker, type PickerModel } from "./ModelPicker";
+import { ProviderIcon } from "./ProviderIcon";
 import { useProvidersStrings } from "./strings";
 
 /** Every format's own URL box, seeded empty. */
@@ -186,9 +187,11 @@ export function VendorProviderModal({
       stacked
       title={
         <span className="flex flex-wrap items-center gap-2" data-testid="vendor-modal">
-          <span className="grid h-7 w-7 place-items-center rounded bg-muted text-xs font-semibold uppercase">
-            {(isCustom ? name || s.addCustom : preset.label).slice(0, 2)}
-          </span>
+          <ProviderIcon
+            id={isCustom ? undefined : preset.id}
+            name={isCustom ? name || s.addCustom : preset.label}
+            baseUrl={baseUrl}
+          />
           {isCustom ? s.addCustom : preset.label}
           {!isCustom && preset.keys_url && (
             <a

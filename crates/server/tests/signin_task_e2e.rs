@@ -61,6 +61,7 @@ fn server_config() -> ServerConfig {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![ProviderConfig {
             name: "gemini".into(),
@@ -76,6 +77,7 @@ fn server_config() -> ServerConfig {
             auth: Default::default(),
             plugin: None,
             proxy: None,
+            privacy: None,
         }],
         model_routes: vec![ModelRouteConfig {
             pattern: "*".into(),
@@ -88,6 +90,7 @@ fn server_config() -> ServerConfig {
         routes: vec![],
         model_metadata: HashMap::new(),
         logging: LoggingConfig::default(),
+        privacy: Default::default(),
     }
 }
 
@@ -130,6 +133,7 @@ impl TestEnv {
                     std::env::temp_dir().join("any-converter-test-signin-plugin-auth.json"),
                 )),
             )),
+            resilience: Default::default(),
         });
         let control_home = dir.path().join("control-home");
         std::fs::create_dir_all(&control_home).unwrap();

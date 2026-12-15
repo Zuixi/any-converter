@@ -232,6 +232,7 @@ fn gateway(format: Format, base_url: String) -> Router {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![ProviderConfig {
             name: "upstream".into(),
@@ -248,6 +249,7 @@ fn gateway(format: Format, base_url: String) -> Router {
             auth: Default::default(),
             plugin: None,
             proxy: None,
+            privacy: None,
         }],
         model_routes: vec![ModelRouteConfig {
             pattern: "*".into(),
@@ -261,6 +263,7 @@ fn gateway(format: Format, base_url: String) -> Router {
         model_metadata: Default::default(),
         pricing: Default::default(),
         logging: Default::default(),
+        privacy: Default::default(),
     };
     create_router_with_state(Arc::new(AppState {
         config: LiveConfig::new(config),
@@ -282,6 +285,7 @@ fn gateway(format: Format, base_url: String) -> Router {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     }))
 }
 

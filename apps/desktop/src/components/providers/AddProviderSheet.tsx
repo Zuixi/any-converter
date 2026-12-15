@@ -19,6 +19,7 @@ import {
 import { Dialog } from "../layout/Dialog";
 import { ErrorBanner } from "../layout/ErrorBanner";
 import { Field } from "../layout/Field";
+import { ProviderIcon } from "./ProviderIcon";
 import { SignInFlow } from "./SignInFlow";
 import { VendorProviderModal } from "./VendorProviderModal";
 import { accountForTask, useProvidersStrings } from "./strings";
@@ -115,7 +116,7 @@ export function AddProviderSheet({
               key={preset.id}
               type="button"
               title={t(preset.noteKey)}
-              className="flex flex-col items-start gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-[13px] transition-colors hover:border-primary/50"
+              className="flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2 text-left text-[13px] transition-colors hover:border-primary/50"
               data-testid={`sub-${preset.id}`}
               onClick={() => {
                 setPluginEntry(undefined);
@@ -123,8 +124,11 @@ export function AddProviderSheet({
                 setSubscription((current) => (current === preset.id ? undefined : preset.id));
               }}
             >
-              <span className="font-medium">{preset.label}</span>
-              <span className="text-xs text-muted-foreground">{preset.id}</span>
+              <ProviderIcon id={preset.id} name={preset.label} size="sm" />
+              <span className="flex flex-col items-start gap-0.5">
+                <span className="font-medium leading-tight">{preset.label}</span>
+                <span className="text-xs text-muted-foreground leading-tight">{preset.id}</span>
+              </span>
             </button>
           ))}
         </SheetSection>
@@ -183,7 +187,7 @@ export function AddProviderSheet({
                 <button
                   key={preset.id}
                   type="button"
-                  className="flex flex-col items-start gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-[13px] transition-colors hover:border-primary/50"
+                  className="flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2 text-left text-[13px] transition-colors hover:border-primary/50"
                   data-testid={`preset-${preset.id}`}
                   onClick={() => {
                     setSubscription(undefined);
@@ -191,8 +195,18 @@ export function AddProviderSheet({
                     setPresetId((current) => (current === preset.id ? undefined : preset.id));
                   }}
                 >
-                  <span className="font-medium">{preset.label}</span>
-                  <span className="text-xs text-muted-foreground">{preset.kind}</span>
+                  <ProviderIcon
+                    id={preset.id}
+                    name={preset.label}
+                    baseUrl={preset.base_url}
+                    size="sm"
+                  />
+                  <span className="flex flex-col items-start gap-0.5">
+                    <span className="font-medium leading-tight">{preset.label}</span>
+                    <span className="text-xs text-muted-foreground leading-tight">
+                      {preset.kind}
+                    </span>
+                  </span>
                 </button>
               ))}
               <button

@@ -85,6 +85,16 @@ export function ProvidersPage() {
     }
   };
 
+  const resetCircuit = async (providerName: string) => {
+    setActionError(undefined);
+    try {
+      await management.resetResilience(providerName);
+      await overview.refresh();
+    } catch (cause) {
+      setActionError(describeError(cause));
+    }
+  };
+
   const confirmDelete = async () => {
     if (!pendingDelete) {
       return;
@@ -169,6 +179,7 @@ export function ProvidersPage() {
               quotaOf={(id) => overview.quotas[id]}
               onOpen={() => setOpenProvider(card.provider.name)}
               onDelete={() => void requestDelete(card.provider.name)}
+              onResetCircuit={() => void resetCircuit(card.provider.name)}
             />
           ))}
         </div>
@@ -220,6 +231,7 @@ export function ProvidersPage() {
       {open && (
         <ProviderDetailDialog
           card={open}
+          globalPrivacyEnabled={overview.config?.privacy?.enabled ?? false}
           allAccounts={overview.accounts}
           quotaOf={(id) => overview.quotas[id]}
           plugins={overview.plugins}

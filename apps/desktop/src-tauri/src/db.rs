@@ -217,6 +217,7 @@ impl DesktopDb {
                     auth: Default::default(),
                     plugin: None,
                     proxy: None,
+                    privacy: None,
                 })
             })
             .collect::<Result<Vec<_>, DbError>>()?;
@@ -273,6 +274,7 @@ impl DesktopDb {
                 api_key: settings.get("server.api_key").cloned(),
                 pass_through_headers: Default::default(),
                 proxy: settings.get("server.proxy").cloned(),
+                resilience: Default::default(),
             },
             providers: provider_configs,
             model_routes,
@@ -280,6 +282,7 @@ impl DesktopDb {
             model_metadata: HashMap::new(),
             logging,
             pricing: Default::default(),
+            privacy: Default::default(),
         })
     }
 }

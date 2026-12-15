@@ -33,6 +33,8 @@ src/
 ├── secrets.rs       — Keychain references and fail-closed runtime resolution
 ├── control_plane.rs — Managed bootstrap, typed mutations, lifecycle status
 ├── admin.rs         — Management API auth and thin HTTP adapters
+├── resilience/      — Per-(provider, account) circuit breaker, thinking signature rectifier, Gemini thoughtSignature shadow cache
+├── privacy/         — Zero-dependency O(n) protocol-aware outbound secret & PII redactor
 └── request_log.rs   — Async full request/response logger
     ├── redactor.rs  — Body/header redaction and truncation
     └── usage.rs     — Per-format usage and served-model extraction

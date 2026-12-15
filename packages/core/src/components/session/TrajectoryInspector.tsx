@@ -137,7 +137,7 @@ function tabsFor(target: InspectorTarget): InspectorTab[] {
 
 /** Local record inspector pane docked to the right of the trajectory table. */
 export function TrajectoryInspector({ target, onClose, onSelectRequest }: TrajectoryInspectorProps) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [tab, setTab] = useState<InspectorTab>("overview");
   const [thinkingOpen, setThinkingOpen] = useState(false);
 
@@ -178,6 +178,18 @@ export function TrajectoryInspector({ target, onClose, onSelectRequest }: Trajec
               {t("logs.inspector.request")} #{req.number}
             </span>
             <Badge variant={failed ? "drift" : "ok"}>{req.status}</Badge>
+            {req.privacyRedactions > 0 && (
+              <Badge variant="secondary">
+                {language === "zh-CN"
+                  ? `已脱敏 ${req.privacyRedactions} 处`
+                  : `Redacted ×${req.privacyRedactions}`}
+              </Badge>
+            )}
+            {req.rectified && (
+              <Badge variant="secondary">
+                {language === "zh-CN" ? "已整流" : "Rectified"}
+              </Badge>
+            )}
           </div>
           <button
             type="button"
@@ -320,6 +332,22 @@ export function TrajectoryInspector({ target, onClose, onSelectRequest }: Trajec
                   {tps && <MetricPair label={t("logs.inspector.throughput")} value={tps} />}
                   {req.costUsd !== undefined && (
                     <MetricPair label={t("logs.inspector.cost")} value={formatCostUsd(req.costUsd)} />
+                  )}
+                  {req.privacyRedactions > 0 && (
+                    <MetricPair
+                      label={language === "zh-CN" ? "隐私脱敏" : "Privacy filter"}
+                      value={
+                        language === "zh-CN"
+                          ? `已脱敏 ${req.privacyRedactions} 处`
+                          : `${req.privacyRedactions} redacted`
+                      }
+                    />
+                  )}
+                  {req.rectified && (
+                    <MetricPair
+                      label={language === "zh-CN" ? "思考签名整流" : "Rectifier"}
+                      value={language === "zh-CN" ? "已自动剥离并重试" : "Auto-stripped & retried"}
+                    />
                   )}
                 </>
               )}

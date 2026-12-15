@@ -34,12 +34,15 @@ pub fn read(req: ClaudeRequest) -> IrRequest {
         tool_choice,
         metadata,
         thinking,
+        output_config,
     } = req;
 
     let mut extra = NamespacedExtra::default();
     if let Some(metadata) = metadata {
         extra.put(Format::Claude, "metadata", metadata);
     }
+
+    let reasoning = read_reasoning(thinking.as_ref(), output_config.as_ref());
 
     IrRequest {
         model,
@@ -55,10 +58,7 @@ pub fn read(req: ClaudeRequest) -> IrRequest {
             stop: stop_sequences.unwrap_or_default(),
         },
         stream: stream.unwrap_or(false),
-        reasoning: match thinking {
-            Some(cfg) if cfg.r#type == "enabled" => Reasoning::Budget(cfg.budget_tokens),
-            _ => Reasoning::Off,
-        },
+        reasoning,
         extra,
     }
 }
@@ -122,6 +122,30 @@ pub fn read_response(resp: ClaudeResponse) -> IrResponse {
                 .and_then(|c| c.ephemeral_1h_input_tokens),
             reasoning_tokens: None,
         },
+    }
+}
+
+fn read_reasoning(
+    thinking: Option<&super::ThinkingConfig>,
+    output_config: Option<&Value>,
+) -> Reasoning {
+    if matches!(thinking, Some(cfg) if cfg.r#type == "disabled") {
+        return Reasoning::Off;
+    }
+
+    if let Some(effort) = output_config
+        .and_then(|cfg| cfg.get("effort"))
+        .and_then(Value::as_str)
+    {
+        if matches!(effort, "low" | "medium" | "high" | "xhigh" | "max") {
+            return Reasoning::Effort(effort.to_string());
+        }
+    }
+
+    match thinking {
+        Some(cfg) if cfg.r#type == "adaptive" => Reasoning::Effort("xhigh".to_string()),
+        Some(cfg) if cfg.r#type == "enabled" => Reasoning::Budget(cfg.budget_tokens),
+        _ => Reasoning::Off,
     }
 }
 
@@ -458,5 +482,46 @@ mod tests {
             }]
         );
         assert_eq!(ir.stop_reason, StopReason::ToolUse);
+    }
+
+    #[test]
+    fn reads_adaptive_and_output_config_effort() {
+        let adaptive: ClaudeRequest = serde_json::from_str(
+            r#"{
+                "model": "claude-opus-4-6",
+                "max_tokens": 4096,
+                "thinking": {"type": "adaptive"},
+                "messages": [{"role": "user", "content": "hi"}]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(read(adaptive).reasoning, Reasoning::Effort("xhigh".into()));
+
+        let explicit_effort: ClaudeRequest = serde_json::from_str(
+            r#"{
+                "model": "claude-opus-4-6",
+                "max_tokens": 4096,
+                "thinking": {"type": "adaptive"},
+                "output_config": {"effort": "max"},
+                "messages": [{"role": "user", "content": "hi"}]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            read(explicit_effort).reasoning,
+            Reasoning::Effort("max".into())
+        );
+
+        let disabled_overrides_effort: ClaudeRequest = serde_json::from_str(
+            r#"{
+                "model": "claude-opus-4-6",
+                "max_tokens": 4096,
+                "thinking": {"type": "disabled"},
+                "output_config": {"effort": "high"},
+                "messages": [{"role": "user", "content": "hi"}]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(read(disabled_overrides_effort).reasoning, Reasoning::Off);
     }
 }

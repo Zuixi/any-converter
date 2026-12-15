@@ -67,6 +67,7 @@ pub fn build(ir: IrRequest) -> ClaudeRequest {
         tool_choice: build_tool_choice(tool_choice),
         metadata,
         thinking,
+        output_config: None,
     }
 }
 

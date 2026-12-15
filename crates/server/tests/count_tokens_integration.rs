@@ -37,6 +37,7 @@ fn provider(name: &str, format: Format, base_url: &str) -> ProviderConfig {
         auth: Default::default(),
         plugin: None,
         proxy: None,
+        privacy: None,
     }
 }
 
@@ -48,6 +49,7 @@ fn make_app(providers: Vec<ProviderConfig>, route_provider: &str, api_key: Optio
             api_key: api_key.map(String::from),
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers,
         model_routes: vec![ModelRouteConfig {
@@ -62,6 +64,7 @@ fn make_app(providers: Vec<ProviderConfig>, route_provider: &str, api_key: Optio
         model_metadata: Default::default(),
         pricing: Default::default(),
         logging: Default::default(),
+        privacy: Default::default(),
     };
     create_router_with_state(Arc::new(AppState {
         config: LiveConfig::new(config),
@@ -83,6 +86,7 @@ fn make_app(providers: Vec<ProviderConfig>, route_provider: &str, api_key: Optio
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     }))
 }
 

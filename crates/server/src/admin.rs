@@ -182,10 +182,65 @@ fn apply_live_config(state: &AppState, control_plane: &ControlPlane) {
             // Wiring validates models against the registry catalog, so it
             // moves with the served snapshot rather than lagging behind it.
             state.agents.set_catalog(catalog_from_config(&config));
+            state
+                .resilience
+                .circuits
+                .update_config(config.server.resilience.clone());
             state.config.set(config);
         }
         Err(error) => log::warn!("config saved but could not be applied live: {error}"),
     }
+}
+
+/// `GET /v1/admin/resilience` — active circuit breakers and effective defaults.
+pub async fn get_resilience(State(state): State<Arc<AppState>>) -> Response {
+    let config = state.config.get();
+    let circuits = state.resilience.circuits.snapshots(false);
+    Json(json!({
+        "circuits": circuits,
+        "config": config.server.resilience,
+    }))
+    .into_response()
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ResetResilienceRequest {
+    #[serde(default)]
+    pub target: Option<String>,
+}
+
+/// `POST /v1/admin/resilience/reset` — manually close one or all open circuits.
+pub async fn reset_resilience(
+    State(state): State<Arc<AppState>>,
+    body: axum::body::Bytes,
+) -> Response {
+    let req: ResetResilienceRequest = if body.is_empty() {
+        ResetResilienceRequest::default()
+    } else {
+        match serde_json::from_slice(&body) {
+            Ok(parsed) => parsed,
+            Err(err) => {
+                return error_response(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_request",
+                    format!("invalid JSON body: {err}"),
+                    None,
+                );
+            }
+        }
+    };
+    let target = req
+        .target
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let reset = state.resilience.circuits.reset(target);
+    let circuits = state.resilience.circuits.snapshots(false);
+    Json(json!({
+        "reset": reset,
+        "circuits": circuits,
+    }))
+    .into_response()
 }
 
 /// `PATCH /v1/admin/config`

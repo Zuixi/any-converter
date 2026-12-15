@@ -221,6 +221,7 @@ fn gemini_provider(name: &str, base: &str, accounts: Vec<String>) -> ProviderCon
         auth: Default::default(),
         plugin: None,
         proxy: None,
+        privacy: None,
     }
 }
 
@@ -239,6 +240,7 @@ fn openai_provider(name: &str, base: &str) -> ProviderConfig {
         auth: Default::default(),
         plugin: None,
         proxy: None,
+        privacy: None,
     }
 }
 
@@ -265,6 +267,7 @@ fn make_app(
                 api_key: None,
                 pass_through_headers: PassThroughHeadersConfig::default(),
                 proxy: None,
+                resilience: Default::default(),
             },
             providers,
             model_routes: vec![ModelRouteConfig {
@@ -278,6 +281,7 @@ fn make_app(
             routes: vec![],
             model_metadata: HashMap::new(),
             logging: Default::default(),
+            privacy: Default::default(),
         }),
         client,
         accounts,
@@ -295,6 +299,7 @@ fn make_app(
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     (
         create_router_with_control_plane(state, prepared.control_plane),

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use any_converter_core::convert::{Format, convert_stream_event};
 use any_converter_core::ir::StreamState;
@@ -16,6 +17,41 @@ use crate::config::{PassThroughHeadersConfig, ProviderConfig, UpstreamApi, glob_
 use crate::observability::utf8_prefix;
 use crate::plugins::{PluginFetchParams, ProviderPlugin};
 use crate::request_log::{RequestLogContext, RequestLogger, log_streaming};
+use crate::resilience::{ResilienceConfig, circuit_breaker::parse_retry_after_secs};
+
+/// Fine-grained upstream timeouts derived from [`ResilienceConfig`].
+#[derive(Debug, Clone, Copy)]
+pub struct UpstreamTimeouts {
+    pub first_byte: Duration,
+    pub idle: Duration,
+    pub non_streaming: Duration,
+}
+
+impl From<&ResilienceConfig> for UpstreamTimeouts {
+    fn from(cfg: &ResilienceConfig) -> Self {
+        Self {
+            first_byte: cfg.streaming_first_byte_timeout(),
+            idle: cfg.streaming_idle_timeout(),
+            non_streaming: cfg.non_streaming_timeout(),
+        }
+    }
+}
+
+/// Optional lifecycle hooks moved into the background streaming task so the
+/// HTTP/SSE transport stays decoupled from circuit breakers and signature caches.
+///
+/// - `on_raw_block`: invoked for each raw upstream SSE block before conversion.
+/// - `on_complete`: invoked once when the upstream stream finishes (`Ok(())`) or
+///   fails (`Err(reason)`). Intentionally skipped on client disconnect so a
+///   cancelled probe does not falsely close a half-open circuit.
+/// - `guard`: opaque RAII token held until the background task exits (e.g. a
+///   circuit half-open permit), ensuring cleanup even on client disconnect.
+#[derive(Default)]
+pub struct StreamHooks {
+    pub on_raw_block: Option<Box<dyn Fn(&str) + Send + 'static>>,
+    pub on_complete: Option<Box<dyn FnOnce(Result<(), String>) + Send + 'static>>,
+    pub guard: Option<Box<dyn std::any::Any + Send + 'static>>,
+}
 
 /// Build the upstream URL for a provider request.
 pub fn build_upstream_url(format: Format, base_url: &str, model: &str, streaming: bool) -> String {
@@ -174,6 +210,7 @@ pub fn build_upstream_headers(
 /// On the [`UpstreamApi::CodeAssist`] transport the response envelope is unwrapped
 /// (before any format conversion, which happens in the caller) so downstream
 /// conversion sees a plain Gemini payload.
+#[allow(clippy::too_many_arguments)]
 pub async fn forward_non_streaming(
     client: &Client,
     url: &str,
@@ -182,7 +219,8 @@ pub async fn forward_non_streaming(
     client_headers: &HeaderMap,
     pass_through_config: &PassThroughHeadersConfig,
     api: UpstreamApi,
-) -> Result<(reqwest::StatusCode, Vec<u8>), String> {
+    timeout: Duration,
+) -> Result<(reqwest::StatusCode, Option<u64>, Vec<u8>), String> {
     let upstream_headers =
         build_upstream_headers(client_headers, auth_headers, pass_through_config);
 
@@ -196,26 +234,33 @@ pub async fn forward_non_streaming(
     }
 
     info!("sending non-streaming request to upstream url={url}");
-    let response = req
-        .send()
-        .await
-        .map_err(|e| format!("upstream request failed: {e}"))?;
-    let status = response.status();
-    info!("upstream response received url={url} status={status}");
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|e| format!("failed to read upstream response: {e}"))?
-        .to_vec();
+    let (status, retry_after, raw_bytes) = tokio::time::timeout(timeout, async {
+        let response = req
+            .send()
+            .await
+            .map_err(|e| format!("upstream request failed: {e}"))?;
+        let status = response.status();
+        let retry_after = parse_retry_after_secs(response.headers());
+        info!("upstream response received url={url} status={status}");
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|e| format!("failed to read upstream response: {e}"))?
+            .to_vec();
+        Ok::<_, String>((status, retry_after, bytes))
+    })
+    .await
+    .map_err(|_| format!("upstream non-streaming timeout after {}s", timeout.as_secs()))??;
+
     // Code Assist wraps every payload in a `{"response": ...}` envelope;
     // unwrap before the caller converts. Anything without the envelope
     // passes through byte-for-byte.
     let bytes = if api == UpstreamApi::CodeAssist {
-        crate::wire::unwrap_code_assist(&bytes).unwrap_or(bytes)
+        crate::wire::unwrap_code_assist(&raw_bytes).unwrap_or(raw_bytes)
     } else {
-        bytes
+        raw_bytes
     };
-    Ok((status, bytes))
+    Ok((status, retry_after, bytes))
 }
 
 /// Convert a response body with the panic isolation the server domain
@@ -368,7 +413,9 @@ pub async fn forward_streaming(
     max_capture_bytes: usize,
     trace_enabled: bool,
     trace_max_preview_bytes: usize,
-) -> Result<(Response, StatusCode), String> {
+    timeouts: UpstreamTimeouts,
+    stream_hooks: Option<StreamHooks>,
+) -> Result<(Response, StatusCode, Option<u64>), String> {
     let upstream_headers =
         build_upstream_headers(client_headers, auth_headers, pass_through_config);
 
@@ -382,11 +429,17 @@ pub async fn forward_streaming(
     }
 
     info!("sending streaming request to upstream url={url}");
-    let upstream = req
-        .send()
+    let upstream = tokio::time::timeout(timeouts.first_byte, req.send())
         .await
+        .map_err(|_| {
+            format!(
+                "upstream first-byte timeout after {}s",
+                timeouts.first_byte.as_secs()
+            )
+        })?
         .map_err(|e| format!("upstream request failed: {e}"))?;
     let status = upstream.status();
+    let retry_after = parse_retry_after_secs(upstream.headers());
     info!("upstream streaming response received url={url} status={status}");
 
     // a non-success upstream answer is returned whole so the caller can
@@ -399,23 +452,34 @@ pub async fn forward_streaming(
             .and_then(|v| v.to_str().ok())
             .unwrap_or("application/json")
             .to_string();
-        let body = upstream
-            .bytes()
+        let body = tokio::time::timeout(timeouts.first_byte, upstream.bytes())
             .await
+            .map_err(|_| {
+                format!(
+                    "upstream error body timeout after {}s",
+                    timeouts.first_byte.as_secs()
+                )
+            })?
             .map_err(|e| format!("error body read failed: {e}"))?;
         let response = Response::builder()
             .status(status)
             .header(header::CONTENT_TYPE, content_type)
             .body(Body::from(body))
             .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
-        return Ok((response, status));
+        return Ok((response, status, retry_after));
     }
 
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<String, std::convert::Infallible>>(64);
 
     let ns_map_owned = ns_map.clone();
     let should_log = log_ctx.is_some() && logger.is_some();
+    let idle_timeout = timeouts.idle;
     tokio::spawn(async move {
+        // Hold any RAII guard (e.g., circuit permit) for the lifetime of the
+        // stream task so cancellation or client disconnect releases it cleanly.
+        let mut hooks = stream_hooks.unwrap_or_default();
+        let _guard = hooks.guard.take();
+
         let mut buffer = String::new();
         let mut state_in = StreamState::default();
         let mut state_out = StreamState::default();
@@ -427,6 +491,7 @@ pub async fn forward_streaming(
         let mut captured_bytes: usize = 0;
         let mut response_truncated = false;
         let mut time_to_first_byte_ms: Option<u64> = None;
+        let mut stream_failure: Option<String> = None;
         // The content window: the first and last converted block that actually
         // carried content. Everything else (a heartbeat, the `[DONE]` sentinel)
         // leaves it alone, so `decode_ms` cannot be stretched by them.
@@ -446,8 +511,22 @@ pub async fn forward_streaming(
             };
         }
 
-        while let Some(chunk_result) = upstream_stream.next().await {
-            match chunk_result {
+        loop {
+            let next_chunk = match tokio::time::timeout(idle_timeout, upstream_stream.next()).await {
+                Ok(Some(item)) => item,
+                Ok(None) => break,
+                Err(_) => {
+                    let msg = format!(
+                        "upstream streaming idle timeout after {}s",
+                        idle_timeout.as_secs()
+                    );
+                    warn!("{msg}");
+                    stream_failure = Some(msg);
+                    break;
+                }
+            };
+
+            match next_chunk {
                 Ok(chunk) => {
                     if time_to_first_byte_ms.is_none() {
                         if let Some(ref ctx) = log_ctx {
@@ -466,6 +545,9 @@ pub async fn forward_streaming(
                     buffer.push_str(&chunk_str);
                     for block in take_complete_sse_blocks(&mut buffer) {
                         event_count += 1;
+                        if let Some(ref on_raw_block) = hooks.on_raw_block {
+                            on_raw_block(&block);
+                        }
                         let lines = convert_sse_block(
                             &block,
                             from_format,
@@ -498,18 +580,27 @@ pub async fn forward_streaming(
                                 warn!(
                                     "client disconnected during streaming emitted_count={emitted_count}"
                                 );
+                                // Do not invoke `on_complete`: client disconnect is
+                                // neither upstream success nor failure. `_guard` drops
+                                // here and releases any HalfOpen probe permit cleanly.
                                 return;
                             }
                         }
                     }
                 }
                 Err(e) => {
-                    error!("stream chunk error: {e}");
+                    let msg = format!("stream chunk error: {e}");
+                    error!("{msg}");
+                    stream_failure = Some(msg);
+                    break;
                 }
             }
         }
 
-        if !buffer.trim().is_empty() {
+        if stream_failure.is_none() && !buffer.trim().is_empty() {
+            if let Some(ref on_raw_block) = hooks.on_raw_block {
+                on_raw_block(buffer.trim());
+            }
             let preview = utf8_prefix(&buffer, 200);
             info!(
                 "processing remaining buffer remaining_buffer_len={} preview={preview}",
@@ -538,6 +629,14 @@ pub async fn forward_streaming(
                 emitted_count += 1;
             }
         }
+
+        if let Some(on_complete) = hooks.on_complete.take() {
+            match stream_failure {
+                Some(reason) => on_complete(Err(reason)),
+                None => on_complete(Ok(())),
+            }
+        }
+
         info!(
             "streaming completed chunk_count={chunk_count} event_count={event_count} emitted_count={emitted_count}"
         );
@@ -588,6 +687,7 @@ pub async fn forward_streaming(
             .body(Body::from_stream(ReceiverStream::new(rx)))
             .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
         status,
+        retry_after,
     ))
 }
 
@@ -897,6 +997,7 @@ mod tests {
             auth: crate::config::ProviderAuthConfig::default(),
             plugin: None,
             proxy: None,
+            privacy: None,
         };
 
         let url = build_upstream_url_for_provider(&provider, "abab6.5s-chat", true);

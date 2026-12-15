@@ -272,6 +272,7 @@ pub(crate) struct RequestContext {
     req_id: uuid::Uuid,
     start_time: std::time::Instant,
     client_model: String,
+    session_id: Option<String>,
     ns_map: std::collections::HashMap<String, (String, String)>,
     streaming: bool,
     members: Vec<crate::config::ResolvedMember>,
@@ -294,12 +295,23 @@ pub(crate) struct Attempt<'a> {
     pub upstream_model: &'a str,
 }
 
+/// Pre-built upstream request preserved across a single thinking-signature
+/// rectifier retry so the loop does not re-run format conversion, privacy
+/// redaction, or OAuth/Copilot token resolution.
+pub(crate) struct RectifiedRetry {
+    pub body: Vec<u8>,
+    pub url: String,
+    pub upstream_headers: Vec<(String, String)>,
+}
+
 /// Where the failover loop stands: which target it is on, whether this
 /// attempt already spent its one refresh-and-retry, and what to report if
 /// nothing answers.
 pub(crate) struct Failover {
     pub attempt: usize,
     pub expired_retried: Option<usize>,
+    pub rectified_attempt: Option<usize>,
+    pub rectified_retry: Option<RectifiedRetry>,
     pub last_error: Option<String>,
     pub plan_len: usize,
 }
@@ -309,6 +321,8 @@ impl Failover {
         Self {
             attempt: 0,
             expired_retried: None,
+            rectified_attempt: None,
+            rectified_retry: None,
             last_error: None,
             plan_len,
         }
@@ -464,10 +478,24 @@ pub(crate) async fn process_request(
 
     let members = order_members(&ctx.members, &ctx.strategy);
 
-    let (plan, plan_error) = match build_plan(state, &ctx, &members).await {
+    let (full_plan, plan_error) = match build_plan(state, &ctx, &members).await {
         Ok(built) => built,
         Err(response) => return *response,
     };
+
+    // Filter candidates through the per-(provider, account) circuit breaker.
+    // When every target is open or cooling down, fall back to the single oldest
+    // blocked target so single-provider routes are never hard-rejected locally.
+    let plan_keys: Vec<crate::resilience::CircuitKey> = full_plan
+        .iter()
+        .map(|(p, _, _)| crate::resilience::CircuitKey::new(p.name.clone(), p.account.clone()))
+        .collect();
+    let (selected_indices, all_blocked_fallback) =
+        state.resilience.circuits.select_indices(&plan_keys);
+    let plan: Vec<(crate::config::ProviderConfig, UpstreamApi, String)> = selected_indices
+        .into_iter()
+        .filter_map(|idx| full_plan.get(idx).cloned())
+        .collect();
 
     // Failover with account-aware 401/403 handling. `fo.expired_retried`
     // remembers which attempt already consumed its single `token_expired`
@@ -480,6 +508,22 @@ pub(crate) async fn process_request(
 
     while fo.attempt < plan.len() {
         let (provider, api, upstream_model) = &plan[fo.attempt];
+        let circuit_key =
+            crate::resilience::CircuitKey::new(provider.name.clone(), provider.account.clone());
+        let Some(permit) = state
+            .resilience
+            .circuits
+            .acquire(&circuit_key, all_blocked_fallback)
+        else {
+            warn!(
+                "skipping circuit-limited target request_id={} target={}",
+                ctx.req_id,
+                circuit_key.id()
+            );
+            fo.attempt += 1;
+            continue;
+        };
+
         let att = Attempt {
             state,
             provider,
@@ -489,33 +533,49 @@ pub(crate) async fn process_request(
         };
 
         let (converted_body, url, upstream_headers) =
-            match convert_and_build_upstream(&att, &mut ctx, headers, &body).await {
-                Ok(AccountStep::Ready {
-                    converted_body,
-                    url,
-                    upstream_headers,
-                }) => (converted_body, url, upstream_headers),
-                Ok(AccountStep::Unavailable { response }) => {
-                    // The account cannot serve this request (not signed in /
-                    // revoked / Copilot refused): try the next account; the
-                    // guidance below goes back only when no target remains.
-                    fo.last_error = Some(format!(
-                        "provider {} account {} unavailable",
-                        provider.name,
-                        provider.account.as_deref().unwrap_or("")
-                    ));
-                    if fo.has_next() {
-                        fo.attempt += 1;
-                        continue;
-                    }
-                    return response;
+            if let Some(retry) = (fo.rectified_attempt == Some(fo.attempt))
+                .then(|| fo.rectified_retry.take())
+                .flatten()
+            {
+                if let Some(ref mut log_ctx) = ctx.log_ctx {
+                    log_ctx.upstream_request_body = retry.body.clone();
+                    log_ctx.rectified = true;
                 }
-                Err(response) => return *response,
+                (retry.body, retry.url, retry.upstream_headers)
+            } else {
+                match convert_and_build_upstream(&att, &mut ctx, headers, &body).await {
+                    Ok(AccountStep::Ready {
+                        converted_body,
+                        url,
+                        upstream_headers,
+                    }) => (converted_body, url, upstream_headers),
+                    Ok(AccountStep::Unavailable { response }) => {
+                        // The account cannot serve this request (not signed in /
+                        // revoked / Copilot refused): try the next account; the
+                        // guidance below goes back only when no target remains.
+                        fo.last_error = Some(format!(
+                            "provider {} account {} unavailable",
+                            provider.name,
+                            provider.account.as_deref().unwrap_or("")
+                        ));
+                        if fo.has_next() {
+                            fo.attempt += 1;
+                            continue;
+                        }
+                        return response;
+                    }
+                    Err(response) => return *response,
+                }
             };
 
         // Code Assist responses are enveloped in a response wrapper that the
         // proxy unwraps to plain Gemini before conversion.
         let response_format = api.to_format();
+        let resilience_cfg = state.config.get().server.resilience.clone();
+        let timeouts = crate::proxy::UpstreamTimeouts::from(&resilience_cfg);
+        if let Some(ref mut log_ctx) = ctx.log_ctx {
+            log_ctx.attempt = fo.attempt as u32;
+        }
 
         info!(
             "forwarding request request_id={} client_format={} provider={} upstream_model={} streaming={} attempt={}",
@@ -536,6 +596,7 @@ pub(crate) async fn process_request(
                 .await
             {
                 PluginOutcome::Answered(response, status) => {
+                    record_status_outcome(&state.resilience.circuits, &circuit_key, status, None);
                     // The same retry rule the http path applies: a retryable
                     // status moves to the next account/provider while one
                     // remains. 401/403 pass through unchanged — the plugin
@@ -554,6 +615,10 @@ pub(crate) async fn process_request(
                     return response;
                 }
                 PluginOutcome::Failed { error } => {
+                    state
+                        .resilience
+                        .circuits
+                        .record_failure(&circuit_key, error.clone());
                     warn!(
                         "plugin forward failed request_id={} provider={} error={error}",
                         ctx.req_id, provider.name
@@ -566,6 +631,18 @@ pub(crate) async fn process_request(
         }
 
         if ctx.streaming {
+            let outbound_for_rectify = (resilience_cfg.rectify_thinking_signature
+                && response_format == Format::Claude
+                && fo.rectified_attempt != Some(fo.attempt))
+            .then(|| converted_body.clone());
+            let stream_hooks = build_stream_hooks(
+                state,
+                circuit_key.clone(),
+                permit,
+                response_format,
+                ctx.session_id.clone(),
+            );
+
             match crate::proxy::forward_streaming(
                 &state.client,
                 &url,
@@ -587,10 +664,46 @@ pub(crate) async fn process_request(
                     .logging
                     .request_log
                     .trace_max_preview_bytes,
+                timeouts,
+                Some(stream_hooks),
             )
             .await
             {
-                Ok((response, status)) => {
+                Ok((response, status, retry_after)) => {
+                    if !status.is_success() {
+                        record_status_outcome(
+                            &state.resilience.circuits,
+                            &circuit_key,
+                            status,
+                            retry_after,
+                        );
+                    }
+
+                    // Thinking signature rectifier: on 400/422 from Claude
+                    // upstreams, strip invalid thinking/signature blocks and
+                    // retry the same target once without re-converting.
+                    let response = if matches!(status.as_u16(), 400 | 422) {
+                        if let Some(original_outbound) = outbound_for_rectify {
+                            let (rebuilt, text) = take_error_body(response).await;
+                            if try_queue_rectified_retry(
+                                &mut fo,
+                                &mut ctx,
+                                &provider.name,
+                                &text,
+                                &original_outbound,
+                                &url,
+                                &upstream_headers,
+                            ) {
+                                continue;
+                            }
+                            rebuilt
+                        } else {
+                            response
+                        }
+                    } else {
+                        response
+                    };
+
                     // Account-aware 401/403 semantics: the proxy buffers the
                     // whole error body on non-success statuses, so it can be
                     // classified here; the response is rebuilt so it can
@@ -642,6 +755,10 @@ pub(crate) async fn process_request(
                     return response;
                 }
                 Err(err) => {
+                    state
+                        .resilience
+                        .circuits
+                        .record_failure(&circuit_key, err.clone());
                     warn!(
                         "streaming forward failed request_id={} provider={} error={}",
                         ctx.req_id, provider.name, err
@@ -653,6 +770,12 @@ pub(crate) async fn process_request(
             }
         }
 
+        let outbound_for_rectify = (resilience_cfg.rectify_thinking_signature
+            && response_format == Format::Claude
+            && fo.rectified_attempt != Some(fo.attempt))
+        .then(|| converted_body.clone());
+
+        let _permit = permit;
         match crate::proxy::forward_non_streaming(
             &state.client,
             &url,
@@ -661,10 +784,42 @@ pub(crate) async fn process_request(
             headers,
             &state.config.get().server.pass_through_headers,
             *api,
+            timeouts.non_streaming,
         )
         .await
         {
-            Ok((status, upstream_body)) => {
+            Ok((status, retry_after, upstream_body)) => {
+                record_status_outcome(
+                    &state.resilience.circuits,
+                    &circuit_key,
+                    status,
+                    retry_after,
+                );
+                if status.is_success() && response_format == Format::Gemini {
+                    state
+                        .resilience
+                        .gemini_shadow
+                        .capture_gemini_payload(&upstream_body, ctx.session_id.as_deref());
+                }
+
+                // Thinking signature rectifier for non-streaming Claude calls.
+                if matches!(status.as_u16(), 400 | 422) {
+                    if let Some(original_outbound) = outbound_for_rectify {
+                        let text = String::from_utf8_lossy(&upstream_body);
+                        if try_queue_rectified_retry(
+                            &mut fo,
+                            &mut ctx,
+                            &provider.name,
+                            &text,
+                            &original_outbound,
+                            &url,
+                            &upstream_headers,
+                        ) {
+                            continue;
+                        }
+                    }
+                }
+
                 // Account-aware 401/403 semantics (only when the provider
                 // is signed in through an account).
                 if let Some(account_id) = provider.account.clone() {
@@ -706,6 +861,10 @@ pub(crate) async fn process_request(
                 };
             }
             Err(err) => {
+                state
+                    .resilience
+                    .circuits
+                    .record_failure(&circuit_key, err.clone());
                 warn!(
                     "upstream request failed request_id={} provider={} error={}",
                     ctx.req_id, provider.name, err
@@ -721,4 +880,85 @@ pub(crate) async fn process_request(
         &fo.last_error
             .unwrap_or_else(|| "all providers failed".into()),
     )
+}
+
+fn try_queue_rectified_retry(
+    fo: &mut Failover,
+    ctx: &mut RequestContext,
+    provider_name: &str,
+    error_text: &str,
+    original_outbound: &[u8],
+    url: &str,
+    upstream_headers: &[(String, String)],
+) -> bool {
+    if !crate::resilience::should_rectify_thinking_signature(error_text) {
+        return false;
+    }
+    let Some((patched, res)) =
+        crate::resilience::thinking_rectifier::rectify_anthropic_bytes(original_outbound)
+    else {
+        return false;
+    };
+    info!(
+        "thinking signature rectifier applied request_id={} provider={} removed_thinking={} removed_redacted={} removed_sig={}",
+        ctx.req_id,
+        provider_name,
+        res.removed_thinking_blocks,
+        res.removed_redacted_thinking_blocks,
+        res.removed_signature_fields
+    );
+    fo.rectified_attempt = Some(fo.attempt);
+    fo.rectified_retry = Some(RectifiedRetry {
+        body: patched,
+        url: url.to_string(),
+        upstream_headers: upstream_headers.to_vec(),
+    });
+    if let Some(ref mut log_ctx) = ctx.log_ctx {
+        log_ctx.rectified = true;
+    }
+    true
+}
+
+fn build_stream_hooks(
+    state: &AppState,
+    key: crate::resilience::CircuitKey,
+    permit: crate::resilience::CircuitPermit,
+    response_format: Format,
+    session_id: Option<String>,
+) -> crate::proxy::StreamHooks {
+    let on_raw_block: Option<Box<dyn Fn(&str) + Send + 'static>> =
+        if response_format == Format::Gemini {
+            let shadow = Arc::clone(&state.resilience.gemini_shadow);
+            Some(Box::new(move |block: &str| {
+                shadow.capture_gemini_sse_block(block, session_id.as_deref());
+            }))
+        } else {
+            None
+        };
+    let circuits = Arc::clone(&state.resilience.circuits);
+    let on_complete: Box<dyn FnOnce(Result<(), String>) + Send + 'static> =
+        Box::new(move |outcome| match outcome {
+            Ok(()) => circuits.record_success(&key),
+            Err(reason) => circuits.record_failure(&key, reason),
+        });
+    crate::proxy::StreamHooks {
+        on_raw_block,
+        on_complete: Some(on_complete),
+        guard: Some(Box::new(permit)),
+    }
+}
+
+fn record_status_outcome(
+    circuits: &crate::resilience::CircuitRegistry,
+    key: &crate::resilience::CircuitKey,
+    status: StatusCode,
+    retry_after: Option<u64>,
+) {
+    if status.is_success() {
+        circuits.record_success(key);
+    } else if status == StatusCode::TOO_MANY_REQUESTS {
+        circuits.record_rate_limit(key, retry_after, format!("HTTP {}", status.as_u16()));
+    } else if status.is_server_error() || status.as_u16() == 529 {
+        circuits.record_failure(key, format!("HTTP {}", status.as_u16()));
+    }
 }

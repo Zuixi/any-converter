@@ -11,7 +11,7 @@ use log::{debug, error, info, warn};
 use crate::config::UpstreamApi;
 use crate::credentials::copilot::{COPILOT_DEFAULT_API_BASE, CopilotError, copilot_api_headers};
 use crate::credentials::{ApiKeySource, TokenSource};
-use crate::model::patch_model_in_body;
+use crate::model::{patch_model_in_body, strip_claude_billing_header};
 use crate::namespace::patch_response_namespaces;
 use crate::proxy::build_upstream_url_for_provider;
 use crate::usage::{self, UsageRecord};
@@ -62,7 +62,17 @@ pub(crate) async fn convert_and_build_upstream(
         );
     }
 
-    let converted_body = match safe_convert_request(body, route_info.client_format, to_format) {
+    // Only strip Claude Code's rotating `x-anthropic-billing-header:` prefix on
+    // cross-format conversions (Claude -> OpenAI/Gemini). Native Claude -> Claude
+    // passthrough keeps it intact for Anthropic subscription / OAuth endpoints.
+    let billing_cleaned =
+        (route_info.client_format == Format::Claude && to_format != Format::Claude)
+            .then(|| strip_claude_billing_header(body))
+            .flatten();
+    let convert_input = billing_cleaned.as_deref().unwrap_or(body);
+
+    let mut converted_body =
+        match safe_convert_request(convert_input, route_info.client_format, to_format) {
         Ok(mut bytes) => {
             if state.config.get().logging.conversion_log {
                 debug!(
@@ -96,6 +106,37 @@ pub(crate) async fn convert_and_build_upstream(
             return Err(Box::new(conversion_error_response(err)));
         }
     };
+
+    // Re-inject cached Gemini thoughtSignature fields on replay when the
+    // upstream speaks Gemini (including Code Assist envelopes).
+    if to_format == Format::Gemini {
+        if let Some(patched) = state
+            .resilience
+            .gemini_shadow
+            .inject_into_gemini_request(&converted_body, ctx.session_id.as_deref())
+        {
+            converted_body = patched;
+        }
+    }
+
+    // Outbound protocol-aware privacy redaction (opt-in globally or per provider).
+    let privacy_cfg = state.config.get().privacy.clone();
+    let mut privacy_hits: u32 = 0;
+    let mut masking_ms: u64 = 0;
+    if privacy_cfg.is_active_for(provider.privacy) {
+        let mask_start = std::time::Instant::now();
+        if let Some((redacted, summary)) =
+            crate::privacy::redact_request_bytes(&converted_body, to_format, privacy_cfg.tool_results)
+        {
+            converted_body = redacted;
+            privacy_hits = summary.count;
+            masking_ms = mask_start.elapsed().as_millis() as u64;
+            info!(
+                "privacy filter redacted items={} request_id={} provider={}",
+                privacy_hits, ctx.req_id, provider.name
+            );
+        }
+    }
 
     // Copilot accounts (copilot:...) resolve the GitHub OAuth token and
     // exchange it for a short-lived Copilot session
@@ -268,9 +309,13 @@ pub(crate) async fn convert_and_build_upstream(
 
     if let Some(ref mut log_ctx) = ctx.log_ctx {
         log_ctx.provider_name = provider.name.clone();
+        log_ctx.provider_account = provider.account.clone();
         log_ctx.upstream_model = upstream_model.to_string();
         log_ctx.upstream_url = url.clone();
         log_ctx.upstream_request_body = converted_body.clone();
+        log_ctx.privacy_redactions = privacy_hits;
+        log_ctx.masking_ms = masking_ms;
+        log_ctx.rectified = false;
         let pricing = crate::pricing::PricingCatalogStore::global();
         let user_prices = &state.config.get().pricing;
         if let Some((price, version)) =

@@ -31,6 +31,7 @@ fn app_state() -> Arc<AppState> {
             api_key: Some(MANAGEMENT_KEY.into()),
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![ProviderConfig {
             name: "openai".into(),
@@ -46,6 +47,7 @@ fn app_state() -> Arc<AppState> {
             auth: Default::default(),
             plugin: None,
             proxy: None,
+            privacy: None,
         }],
         model_routes: vec![ModelRouteConfig {
             pattern: "*".into(),
@@ -59,6 +61,7 @@ fn app_state() -> Arc<AppState> {
         model_metadata: Default::default(),
         pricing: Default::default(),
         logging: LoggingConfig::default(),
+        privacy: Default::default(),
     };
     Arc::new(AppState {
         config: LiveConfig::new(config),
@@ -78,6 +81,7 @@ fn app_state() -> Arc<AppState> {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     })
 }
 

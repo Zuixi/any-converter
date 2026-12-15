@@ -180,6 +180,8 @@ pub(crate) fn prepare_request(
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned),
             kind: usage::extract_kind(body, client_id.as_deref()),
+            privacy_redactions: 0,
+            rectified: false,
         })
     } else {
         None
@@ -190,6 +192,7 @@ pub(crate) fn prepare_request(
             req_id,
             start_time,
             client_model,
+            session_id,
             ns_map,
             streaming,
             members: resolved.members,

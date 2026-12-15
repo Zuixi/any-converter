@@ -5,12 +5,9 @@ pub mod secrets;
 pub mod server_manager;
 pub mod server_proxy;
 pub mod state;
+pub mod tray;
 
-use tauri::{
-    LogicalSize, Manager, WebviewWindow,
-    menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-};
+use tauri::{LogicalSize, Manager, WebviewWindow};
 use tauri_plugin_window_state::{Builder as WindowStateBuilder, StateFlags};
 
 /// Minimum logical window size — keep in sync with `tauri.conf.json` `minWidth`/`minHeight`.
@@ -161,61 +158,7 @@ pub fn run() {
                 window.set_focus()?;
             }
 
-            let show = MenuItem::with_id(app, "show", "Show AnyConverter", true, None::<&str>)?;
-            let reset =
-                MenuItem::with_id(app, "reset-window", "Reset Window Size", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &reset, &quit])?;
-            let icon = app
-                .default_window_icon()
-                .ok_or("desktop icon is missing")?
-                .clone();
-            TrayIconBuilder::with_id("any-converter-gateway")
-                .icon(icon)
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
-                    "reset-window" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.unmaximize();
-                            let _ = window
-                                .set_size(LogicalSize::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT));
-                            let _ = window.center();
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
-                    "quit" => {
-                        let app = app.clone();
-                        tauri::async_runtime::spawn(async move {
-                            let state = app.state::<crate::state::AppState>();
-                            let _ = state.server_manager().stop().await;
-                            app.exit(0);
-                        });
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        let app = tray.app_handle().clone();
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
-                })
-                .build(app)?;
+            tray::setup_tray(app, MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)?;
             Ok(())
         })
         .on_window_event(|window, event| {

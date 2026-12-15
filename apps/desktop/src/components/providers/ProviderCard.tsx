@@ -2,6 +2,7 @@ import { Badge, Button } from "@any-converter/ui";
 
 import type { QuotaEntry } from "../../lib/management";
 import type { ProviderCardView } from "../../hooks/useProvidersOverview";
+import { ProviderIcon } from "./ProviderIcon";
 import { useProvidersStrings } from "./strings";
 
 function QuotaStrip({ quota }: { quota: QuotaEntry | undefined }) {
@@ -47,16 +48,19 @@ export function ProviderCard({
   quotaOf,
   onOpen,
   onDelete,
+  onResetCircuit,
 }: {
   card: ProviderCardView;
   quotaOf: (accountId: string) => QuotaEntry | undefined;
   onOpen: () => void;
   onDelete: () => void;
+  onResetCircuit?: () => void;
 }) {
   const s = useProvidersStrings();
-  const { provider, accounts } = card;
+  const { provider, accounts, circuits } = card;
   const isPlugin = provider.plugin;
   const usesAccounts = accounts.length > 0;
+  const worstCircuit = circuits[0];
 
   return (
     <article
@@ -69,9 +73,11 @@ export function ProviderCard({
         onClick={onOpen}
       >
         <div className="flex flex-wrap items-center gap-2">
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-muted text-xs font-semibold uppercase">
-            {provider.name.slice(0, 2)}
-          </span>
+          <ProviderIcon
+            id={accounts[0]?.provider}
+            name={provider.name}
+            baseUrl={provider.base_url}
+          />
           <span className="text-[13px] font-semibold">{provider.name}</span>
           <Badge variant="secondary">{provider.format}</Badge>
           {isPlugin ? (
@@ -84,6 +90,17 @@ export function ProviderCard({
             <Badge variant="ok">{s.keyConfigured}</Badge>
           ) : (
             <Badge variant="drift">{s.keyMissing}</Badge>
+          )}
+          {provider.privacy_effective && <Badge variant="secondary">{s.privacyBadge}</Badge>}
+          {worstCircuit && (
+            <Badge variant={worstCircuit.state === "open" ? "drift" : "warn"}>
+              {worstCircuit.state === "open"
+                ? s.circuitOpen
+                : worstCircuit.state === "cooldown"
+                  ? s.circuitCooldown
+                  : s.circuitHalfOpen}
+              {worstCircuit.remaining_secs > 0 ? ` · ${worstCircuit.remaining_secs}s` : ""}
+            </Badge>
           )}
           {card.catalog?.status === "ok" && (
             <span className="text-xs font-medium text-ok">
@@ -126,6 +143,11 @@ export function ProviderCard({
       </button>
 
       <div className="flex shrink-0 items-center gap-1">
+        {worstCircuit && onResetCircuit && (
+          <Button size="sm" variant="outline" onClick={onResetCircuit}>
+            {s.circuitReset}
+          </Button>
+        )}
         <Button size="sm" variant="ghost" onClick={onOpen}>
           {s.detail}
         </Button>

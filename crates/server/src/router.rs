@@ -179,6 +179,7 @@ pub(crate) fn build_app_state_with_sqlite(
         config.server.api_key.clone(),
     ));
     agents.set_catalog(catalog_from_config(&config));
+    let resilience = crate::resilience::ResilienceState::new(config.server.resilience.clone());
     let state = Arc::new(AppState {
         config: crate::handlers::LiveConfig::new(config),
         client,
@@ -189,6 +190,7 @@ pub(crate) fn build_app_state_with_sqlite(
         request_logger,
         hosts,
         agents,
+        resilience,
     });
     (state, sqlite)
 }
@@ -339,6 +341,8 @@ fn create_router_with_runtime(state: Arc<AppState>, runtime: AdminRuntime) -> Ro
             get(admin::get_config).patch(admin::patch_config),
         )
         .route("/v1/admin/server/status", get(admin::get_status))
+        .route("/v1/admin/resilience", get(admin::get_resilience))
+        .route("/v1/admin/resilience/reset", post(admin::reset_resilience))
         .route(
             "/v1/admin/providers/discover",
             post(admin::discover_provider),
@@ -416,6 +420,7 @@ mod tests {
                 api_key: None,
                 pass_through_headers: PassThroughHeadersConfig::default(),
                 proxy: None,
+                resilience: Default::default(),
             },
             providers: vec![ProviderConfig {
                 name: "openai".into(),
@@ -431,6 +436,7 @@ mod tests {
                 auth: Default::default(),
                 plugin: None,
                 proxy: None,
+                privacy: None,
             }],
             model_routes: vec![],
             routes: vec![
@@ -446,6 +452,7 @@ mod tests {
             model_metadata: std::collections::HashMap::new(),
             pricing: Default::default(),
             logging: LoggingConfig::default(),
+            privacy: Default::default(),
         }
     }
 

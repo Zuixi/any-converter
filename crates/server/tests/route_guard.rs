@@ -152,6 +152,7 @@ fn make_app_with_log_dir(base_url: &str, api_key: Option<&str>, log_dir: Option<
             api_key: api_key.map(String::from),
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![ProviderConfig {
             name: "openai".into(),
@@ -168,6 +169,7 @@ fn make_app_with_log_dir(base_url: &str, api_key: Option<&str>, log_dir: Option<
             auth: Default::default(),
             plugin: None,
             proxy: None,
+            privacy: None,
         }],
         model_routes: vec![ModelRouteConfig {
             pattern: "*".into(),
@@ -184,6 +186,7 @@ fn make_app_with_log_dir(base_url: &str, api_key: Option<&str>, log_dir: Option<
             dir: log_dir.map(String::from),
             ..Default::default()
         },
+        privacy: Default::default(),
     };
     create_router_with_state(Arc::new(AppState {
         config: LiveConfig::new(config),
@@ -203,6 +206,7 @@ fn make_app_with_log_dir(base_url: &str, api_key: Option<&str>, log_dir: Option<
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     }))
 }
 

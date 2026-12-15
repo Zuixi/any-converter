@@ -275,6 +275,7 @@ mod tests {
             },
             plugin: None,
             proxy: None,
+            privacy: None,
         };
 
         let headers = build_upstream_auth_headers_for_provider(&provider);

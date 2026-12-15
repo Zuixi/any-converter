@@ -10,7 +10,8 @@
 use any_converter_server::home::Home;
 use any_converter_server::secrets::ApiKeyStore;
 use serde::Serialize;
-use std::sync::OnceLock;
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::server_manager::{ServerManager, ServerRunState};
@@ -133,6 +134,8 @@ pub fn validate_request(method: &str, path: &str) -> Result<(), ProxyError> {
         }
         ("GET", ["v1", "admin", "usage"]) => true,
         ("GET", ["v1", "admin", "status"]) => true,
+        ("GET", ["v1", "admin", "resilience"]) => true,
+        ("POST", ["v1", "admin", "resilience", "reset"]) => true,
         ("POST", ["v1", "admin", "convert"]) => true,
         // Provider model discovery and the exposure catalog (the providers
         // page's "fetch models" flows). Without these the page's calls die
@@ -192,6 +195,37 @@ fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
+/// Process-local cache for the management key so background polling (e.g. the
+/// system tray or dashboard refresh) does not hit the OS keychain every 10s.
+/// Invalidated automatically if the server answers HTTP 401.
+fn management_key(home: &Home, force_refresh: bool) -> Result<String, ProxyError> {
+    static CACHE: OnceLock<Mutex<Option<(PathBuf, String)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    let root = home.root().to_path_buf();
+
+    if !force_refresh {
+        let guard = cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((cached_root, key)) = guard.as_ref() {
+            if *cached_root == root {
+                return Ok(key.clone());
+            }
+        }
+    }
+
+    let key = ApiKeyStore::for_home(home)
+        .get_management()
+        .map_err(|error| ProxyError::KeyUnavailable {
+            message: error.to_string(),
+        })?;
+    let mut guard = cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *guard = Some((root, key.clone()));
+    Ok(key)
+}
+
 /// Forward one management call to the embedded server.
 ///
 /// Requests are accepted only while the manager observes the embedded instance
@@ -224,38 +258,42 @@ pub async fn forward(
         return Err(ProxyError::NotRunning);
     }
 
-    let api_key = ApiKeyStore::for_home(home)
-        .get_management()
-        .map_err(|error| ProxyError::KeyUnavailable {
-            message: error.to_string(),
-        })?;
     let host = status.host.clone();
     let port = status.port.to_string();
     let url = format!("http://{}:{}{}", dial_host(&host), port, path);
-
+    let parsed_method: reqwest::Method = method.parse().map_err(|_| ProxyError::BadRequest)?;
     let client = shared_client();
 
-    let mut request = client.request(method.parse().map_err(|_| ProxyError::BadRequest)?, &url);
-    request = request.bearer_auth(api_key);
-    if let Some(revision) = if_match.filter(|value| !value.is_empty()) {
-        request = request.header(reqwest::header::IF_MATCH, revision);
-    }
-    if let Some(payload) = body.filter(|text| !text.is_empty()) {
-        request = request
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(payload.to_string());
-    }
-
-    let response = match request.send().await {
-        Ok(response) => response,
-        // Connection-level failure: name the likely cause instead of letting
-        // it surface as an opaque transport error.
-        Err(error) => {
-            return Err(ProxyError::Unreachable {
-                message: error.to_string(),
-            });
+    let send_once = |api_key: &str| {
+        let mut request = client.request(parsed_method.clone(), &url);
+        request = request.bearer_auth(api_key);
+        if let Some(revision) = if_match.filter(|value| !value.is_empty()) {
+            request = request.header(reqwest::header::IF_MATCH, revision);
         }
+        if let Some(payload) = body.filter(|text| !text.is_empty()) {
+            request = request
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(payload.to_string());
+        }
+        request.send()
     };
+
+    let api_key = management_key(home, false)?;
+    let mut response = send_once(&api_key).await.map_err(|error| ProxyError::Unreachable {
+        message: error.to_string(),
+    })?;
+    // If the cached management key was rotated, refresh from the keychain once.
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        let refreshed_key = management_key(home, true)?;
+        if refreshed_key != api_key {
+            response =
+                send_once(&refreshed_key)
+                    .await
+                    .map_err(|error| ProxyError::Unreachable {
+                        message: error.to_string(),
+                    })?;
+        }
+    }
 
     let status = response.status();
     // Capture the content type before the body is consumed: a 2xx non-JSON
@@ -356,6 +394,8 @@ mod tests {
         assert!(validate_request("GET", "/v1/admin/sessions/a%2Fb/sess").is_err());
         assert!(validate_request("GET", "/v1/admin/usage?ledger=1&format=csv").is_ok());
         assert!(validate_request("GET", "/v1/admin/status").is_ok());
+        assert!(validate_request("GET", "/v1/admin/resilience").is_ok());
+        assert!(validate_request("POST", "/v1/admin/resilience/reset").is_ok());
         assert!(validate_request("POST", "/v1/admin/convert").is_ok());
 
         assert!(validate_request("GET", "/v1/admin/usage/../config").is_err());

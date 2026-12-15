@@ -5,6 +5,7 @@ import {
   type AccountEntry,
   type AdminConfigView,
   type CatalogView,
+  type CircuitSnapshot,
   type PluginEntry,
   type QuotaEntry,
 } from "../lib/management";
@@ -23,6 +24,8 @@ export interface ProviderCardView {
   unrouted: number;
   /** Route patterns naming this provider (read-only display). */
   routePatterns: string[];
+  /** Non-closed circuit breaker / 429 cooldown entries for this provider. */
+  circuits: CircuitSnapshot[];
 }
 
 export interface ProvidersOverview {
@@ -52,17 +55,20 @@ export function useProvidersOverview(describeError: (cause: unknown) => string):
   const [accounts, setAccounts] = useState<AccountEntry[]>([]);
   const [quotas, setQuotas] = useState<Record<string, QuotaEntry>>({});
   const [plugins, setPlugins] = useState<PluginEntry[]>([]);
+  const [circuits, setCircuits] = useState<CircuitSnapshot[]>([]);
   const [error, setError] = useState<string>();
 
   const refresh = useCallback(async () => {
     try {
       const overview = await management.accountsOverview();
-      const [nextConfig, nextCatalog] = await Promise.all([
+      const [nextConfig, nextCatalog, nextResilience] = await Promise.all([
         management.getConfig(),
         management.getCatalog().catch(() => undefined),
+        management.getResilience().catch(() => undefined),
       ]);
       setAccounts(overview.accounts);
       setPlugins(overview.plugins);
+      setCircuits(nextResilience?.circuits ?? []);
       const byAccount: Record<string, QuotaEntry> = {};
       for (const entry of overview.quotas) {
         byAccount[entry.account] = entry;
@@ -105,6 +111,7 @@ export function useProvidersOverview(describeError: (cause: unknown) => string):
       routePatterns: (config?.model_routes ?? [])
         .filter((route) => route.providers.includes(provider.name))
         .map((route) => route.pattern),
+      circuits: circuits.filter((entry) => entry.provider === provider.name),
     };
   });
 

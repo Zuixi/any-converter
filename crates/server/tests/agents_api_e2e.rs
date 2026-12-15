@@ -113,6 +113,7 @@ fn app_with(config: ServerConfig, registry: Arc<AgentRegistry>, data_dir: &Path)
             )),
         )))),
         agents: registry,
+        resilience: Default::default(),
     });
     create_router_with_control_plane(state, prepared.control_plane)
 }

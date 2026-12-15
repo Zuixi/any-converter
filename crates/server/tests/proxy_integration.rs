@@ -30,6 +30,7 @@ fn oai_provider(name: &str, base_url: &str) -> ProviderConfig {
         auth: Default::default(),
         plugin: None,
         proxy: None,
+        privacy: None,
     }
 }
 
@@ -55,6 +56,7 @@ async fn non_streaming_proxy() {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![oai_provider("openai", &base)],
         model_routes: vec![any_converter_server::config::ModelRouteConfig {
@@ -69,6 +71,7 @@ async fn non_streaming_proxy() {
         model_metadata: Default::default(),
         pricing: Default::default(),
         logging: Default::default(),
+        privacy: Default::default(),
     };
     let state = Arc::new(AppState {
         config: LiveConfig::new(config),
@@ -88,6 +91,7 @@ async fn non_streaming_proxy() {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     let app = create_router_with_state(state);
 
@@ -166,6 +170,7 @@ async fn client_headers_passthrough_to_upstream() {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![oai_provider("openai", &base)],
         model_routes: vec![any_converter_server::config::ModelRouteConfig {
@@ -180,6 +185,7 @@ async fn client_headers_passthrough_to_upstream() {
         model_metadata: Default::default(),
         pricing: Default::default(),
         logging: Default::default(),
+        privacy: Default::default(),
     };
     let state = Arc::new(AppState {
         config: LiveConfig::new(config),
@@ -199,6 +205,7 @@ async fn client_headers_passthrough_to_upstream() {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     let app = create_router_with_state(state);
 
@@ -261,6 +268,7 @@ async fn streaming_proxy_text() {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![oai_provider("openai", &base)],
         model_routes: vec![any_converter_server::config::ModelRouteConfig {
@@ -275,6 +283,7 @@ async fn streaming_proxy_text() {
         model_metadata: Default::default(),
         pricing: Default::default(),
         logging: Default::default(),
+        privacy: Default::default(),
     };
     let state = Arc::new(AppState {
         config: LiveConfig::new(config),
@@ -294,6 +303,7 @@ async fn streaming_proxy_text() {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     let app = create_router_with_state(state);
 
@@ -341,6 +351,7 @@ async fn provider_failover_priority() {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers,
         model_routes: vec![any_converter_server::config::ModelRouteConfig {
@@ -355,6 +366,7 @@ async fn provider_failover_priority() {
         model_metadata: Default::default(),
         pricing: Default::default(),
         logging: Default::default(),
+        privacy: Default::default(),
     };
     let state = Arc::new(AppState {
         config: LiveConfig::new(config),
@@ -374,6 +386,7 @@ async fn provider_failover_priority() {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     let app = create_router_with_state(state);
 
@@ -404,6 +417,7 @@ async fn auth_missing_returns_401() {
             api_key: Some("secret".into()),
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![oai_provider("openai", "http://127.0.0.1:1")],
         model_routes: vec![any_converter_server::config::ModelRouteConfig {
@@ -418,6 +432,7 @@ async fn auth_missing_returns_401() {
         model_metadata: Default::default(),
         pricing: Default::default(),
         logging: Default::default(),
+        privacy: Default::default(),
     };
     let state = Arc::new(AppState {
         config: LiveConfig::new(config),
@@ -437,6 +452,7 @@ async fn auth_missing_returns_401() {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     let app = create_router_with_state(state);
 
@@ -462,6 +478,7 @@ async fn auth_invalid_returns_401() {
             api_key: Some("secret".into()),
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![oai_provider("openai", "http://127.0.0.1:1")],
         model_routes: vec![any_converter_server::config::ModelRouteConfig {
@@ -476,6 +493,7 @@ async fn auth_invalid_returns_401() {
         model_metadata: Default::default(),
         pricing: Default::default(),
         logging: Default::default(),
+        privacy: Default::default(),
     };
     let state = Arc::new(AppState {
         config: LiveConfig::new(config),
@@ -495,6 +513,7 @@ async fn auth_invalid_returns_401() {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     let app = create_router_with_state(state);
 
@@ -530,6 +549,7 @@ async fn upstream_error_returns_502() {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![oai_provider("openai", &base)],
         model_routes: vec![any_converter_server::config::ModelRouteConfig {
@@ -544,6 +564,7 @@ async fn upstream_error_returns_502() {
         model_metadata: Default::default(),
         pricing: Default::default(),
         logging: Default::default(),
+        privacy: Default::default(),
     };
     let state = Arc::new(AppState {
         config: LiveConfig::new(config),
@@ -563,6 +584,7 @@ async fn upstream_error_returns_502() {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     let app = create_router_with_state(state);
 
@@ -588,6 +610,7 @@ async fn health_returns_ok() {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![],
         model_routes: vec![],
@@ -595,6 +618,7 @@ async fn health_returns_ok() {
         model_metadata: Default::default(),
         pricing: Default::default(),
         logging: Default::default(),
+        privacy: Default::default(),
     };
     let state = Arc::new(AppState {
         config: LiveConfig::new(config),
@@ -614,6 +638,7 @@ async fn health_returns_ok() {
                 std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     let app = create_router_with_state(state);
 

@@ -18,6 +18,7 @@ import { ErrorBanner } from "../layout/ErrorBanner";
 import { Field } from "../layout/Field";
 import { ModelPicker, type PickerModel } from "./ModelPicker";
 import { Dialog } from "../layout/Dialog";
+import { ProviderIcon } from "./ProviderIcon";
 import { SignInFlow } from "./SignInFlow";
 import { accountForTask, parseManualModels, useProvidersStrings } from "./strings";
 
@@ -25,6 +26,7 @@ import { accountForTask, parseManualModels, useProvidersStrings } from "./string
  * so this is one scroll, not tabs. */
 export function ProviderDetailDialog({
   card,
+  globalPrivacyEnabled = false,
   allAccounts,
   quotaOf,
   plugins,
@@ -32,6 +34,7 @@ export function ProviderDetailDialog({
   onChanged,
 }: {
   card: ProviderCardView;
+  globalPrivacyEnabled?: boolean;
   allAccounts: AccountEntry[];
   quotaOf: (accountId: string) => QuotaEntry | undefined;
   plugins: PluginEntry[];
@@ -49,6 +52,9 @@ export function ProviderDetailDialog({
   const [loading, setLoading] = useState(false);
   const [manual, setManual] = useState("");
   const [scheme, setScheme] = useState(card.provider.auth_scheme);
+  const [privacyMode, setPrivacyMode] = useState<"default" | "on" | "off">(() =>
+    card.provider.privacy === true ? "on" : card.provider.privacy === false ? "off" : "default",
+  );
 
   const [addingAccount, setAddingAccount] = useState<string | undefined>(undefined);
 
@@ -99,6 +105,7 @@ export function ProviderDetailDialog({
         model_map?: Record<string, string>;
         auth_scheme?: typeof card.provider.auth_scheme;
         accounts?: string[];
+        privacy?: boolean | null;
       } = { name: card.provider.name };
       if (models.length > 0) {
         patch.model_map = Object.fromEntries([
@@ -108,6 +115,11 @@ export function ProviderDetailDialog({
       }
       if (scheme !== fresh.auth_scheme) {
         patch.auth_scheme = scheme;
+      }
+      const desiredPrivacy = privacyMode === "on" ? true : privacyMode === "off" ? false : null;
+      const currentPrivacy = fresh.privacy ?? null;
+      if (desiredPrivacy !== currentPrivacy) {
+        patch.privacy = desiredPrivacy;
       }
       await management.patchConfig(current.revision, { upsert_providers: [patch] });
       setNotice(s.savedNotice);
@@ -126,9 +138,11 @@ export function ProviderDetailDialog({
       escape={addingAccount === undefined}
       title={
         <span className="flex flex-wrap items-center gap-2">
-          <span className="grid h-7 w-7 place-items-center rounded bg-muted text-xs font-semibold uppercase">
-            {provider.name.slice(0, 2)}
-          </span>
+          <ProviderIcon
+            id={card.accounts[0]?.provider}
+            name={provider.name}
+            baseUrl={provider.base_url}
+          />
           {provider.name}
           <span className="text-sm font-normal text-muted-foreground">{provider.format}</span>
         </span>
@@ -242,6 +256,53 @@ export function ProviderDetailDialog({
             </Select>
           </Field>
         </div>
+        <Field label={s.privacyFilter} help={s.privacyFilterHelp}>
+          <Select
+            value={privacyMode}
+            onValueChange={(next) => setPrivacyMode(next as "default" | "on" | "off")}
+          >
+            <SelectTrigger className="max-w-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="default">
+                {globalPrivacyEnabled ? s.privacyInheritOn : s.privacyInheritOff}
+              </SelectItem>
+              <SelectItem value="on">{s.privacyOn}</SelectItem>
+              <SelectItem value="off">{s.privacyOff}</SelectItem>
+            </SelectContent>
+          </Select>
+        </Field>
+        {card.circuits.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warn/40 bg-warn-soft/30 px-3 py-2 text-xs">
+            <span>
+              {card.circuits
+                .map((c) => {
+                  const label =
+                    c.state === "open"
+                      ? s.circuitOpen
+                      : c.state === "cooldown"
+                        ? s.circuitCooldown
+                        : s.circuitHalfOpen;
+                  const target = c.account ? `${c.account}` : c.provider;
+                  return `${target}: ${label}${c.remaining_secs > 0 ? ` (${c.remaining_secs}s)` : ""}`;
+                })
+                .join(" · ")}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                void management
+                  .resetResilience(card.provider.name)
+                  .then(() => onChanged())
+                  .catch((cause) => setError(describeError(cause)))
+              }
+            >
+              {s.circuitReset}
+            </Button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <Button
             size="sm"

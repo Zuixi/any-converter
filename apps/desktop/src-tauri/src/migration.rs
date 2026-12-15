@@ -248,6 +248,7 @@ fn legacy_patch(home: &Home, legacy: &any_converter_server::config::ServerConfig
             max_disk_mb: Some(legacy.logging.max_disk_mb),
             request_log_enabled: Some(legacy.logging.request_log.enabled),
         }),
+        privacy: None,
         upsert_providers: legacy
             .providers
             .iter()
@@ -264,6 +265,7 @@ fn legacy_patch(home: &Home, legacy: &any_converter_server::config::ServerConfig
                 accounts: Some(provider.accounts.clone()),
                 proxy: provider.proxy.clone().map(Some),
                 auth_scheme: None,
+                privacy: None,
             })
             .collect(),
         remove_providers: Vec::new(),

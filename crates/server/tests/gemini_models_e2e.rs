@@ -179,6 +179,7 @@ fn code_assist_provider(base: &str) -> ProviderConfig {
         auth: Default::default(),
         plugin: None,
         proxy: None,
+        privacy: None,
     }
 }
 
@@ -226,6 +227,7 @@ impl TestEnv {
                     api_key: None,
                     pass_through_headers: PassThroughHeadersConfig::default(),
                     proxy: None,
+                    resilience: Default::default(),
                 },
                 providers: vec![code_assist_provider(&base)],
                 model_routes: vec![ModelRouteConfig {
@@ -239,6 +241,7 @@ impl TestEnv {
                 routes: vec![],
                 model_metadata: Default::default(),
                 logging: Default::default(),
+                privacy: Default::default(),
             }),
             client,
             accounts: Arc::clone(&accounts),
@@ -256,6 +259,7 @@ impl TestEnv {
                     std::env::temp_dir().join("any-converter-test-plugin-auth.json"),
                 )),
             )),
+            resilience: Default::default(),
         });
         let app = create_router_with_state(state);
 

@@ -85,6 +85,8 @@ fn sample_record(
         },
         trace: None,
         truncated: false,
+        privacy_redactions: 0,
+        rectified: false,
     }
 }
 
@@ -214,6 +216,7 @@ async fn proxy_request_records_catalog_cost_and_respects_user_override() {
             api_key: None,
             pass_through_headers: PassThroughHeadersConfig::default(),
             proxy: None,
+            resilience: Default::default(),
         },
         providers: vec![ProviderConfig {
             name: "openai".into(),
@@ -229,6 +232,7 @@ async fn proxy_request_records_catalog_cost_and_respects_user_override() {
             auth: Default::default(),
             plugin: None,
             proxy: None,
+            privacy: None,
         }],
         model_routes: vec![ModelRouteConfig {
             pattern: "*".into(),
@@ -251,6 +255,7 @@ async fn proxy_request_records_catalog_cost_and_respects_user_override() {
             },
             ..Default::default()
         },
+        privacy: Default::default(),
     };
 
     let state = Arc::new(AppState {
@@ -279,6 +284,7 @@ async fn proxy_request_records_catalog_cost_and_respects_user_override() {
                 log_path.join("plugin-auth.json"),
             )),
         )),
+        resilience: Default::default(),
     });
     let app = create_router_with_state(state);
 

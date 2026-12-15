@@ -68,6 +68,8 @@ fn sqlite_storage_initializes_schema_and_persists_logs() {
         },
         trace: None,
         truncated: false,
+        privacy_redactions: 0,
+        rectified: false,
     };
 
     storage.insert_request_log(&request).unwrap();
@@ -1040,5 +1042,7 @@ fn test_request_record(request_id: &str) -> RequestLogRecord {
         },
         trace: None,
         truncated: false,
+        privacy_redactions: 0,
+        rectified: false,
     }
 }

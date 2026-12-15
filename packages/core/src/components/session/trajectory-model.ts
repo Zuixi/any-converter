@@ -19,6 +19,8 @@ export interface TrajectoryRequestMeta {
   cumulativeOutputTokens: number;
   costUsd?: number;
   error?: string;
+  privacyRedactions: number;
+  rectified: boolean;
 }
 
 export interface TrajectoryRow {
@@ -243,6 +245,8 @@ export function buildTrajectoryModel(transcript: SessionTranscript): TrajectoryM
       cumulativeOutputTokens,
       costUsd: turn.cost_usd,
       error: turn.error,
+      privacyRedactions: turn.privacy_redactions ?? 0,
+      rectified: Boolean(turn.rectified),
     };
     requests.push(requestMeta);
 
